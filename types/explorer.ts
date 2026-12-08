@@ -18,6 +18,8 @@ export type FsEntry = {
   cloudOnly: boolean;
   /** Lowercase, without the dot. Empty for folders. */
   extension: string;
+  /** Relative subfolder path from the root folder in Flat View. */
+  relativeDir?: string;
 };
 
 export type DirListing = {
@@ -34,20 +36,27 @@ export type KnownFolder = {
   path: string;
 };
 
+export type MovedPair = {
+  from: string;
+  to: string;
+};
+
 export type OpResult = {
   /** Paths that exist after the operation. */
   created: string[];
   /** The user cancelled part of it. */
   aborted: boolean;
+  /** Source -> destination pairs for moves (used for accurate Undo). */
+  movedPairs?: MovedPair[];
 };
 
-export type TransferPhase = "measuring" | "running" | "done";
+export type TransferPhase = "queued" | "measuring" | "running" | "paused" | "conflict" | "done";
 
-/** Copy or move progress, including the write speed for the chart. */
+/** Copy, move, extract, or compress progress, including the write speed for the chart. */
 export type TransferProgress = {
   id: number;
   phase: TransferPhase;
-  kind: "copy" | "move";
+  kind: "copy" | "move" | "extract" | "compress";
   dest: string;
   current: string;
   filesDone: number;
@@ -59,6 +68,45 @@ export type TransferProgress = {
   fraction: number;
   aborted: boolean;
   failed: boolean;
+  paused?: boolean;
+  error?: string | null;
+};
+
+export type TransferConflict = {
+  jobId: number;
+  kind: "copy" | "move" | "extract";
+  sourcePath: string;
+  destPath: string;
+  sourceSize: number;
+  destSize: number;
+  sourceModified: number;
+  destModified: number;
+  isDir: boolean;
+  remaining: number;
+};
+
+export type ConflictResolution = "replace" | "keep-newer" | "rename" | "skip" | "cancel";
+
+export type ImageFormat = "png" | "jpg" | "webp" | "keep";
+
+export type ImageTransformRequest = {
+  paths: string[];
+  format: ImageFormat;
+  maxWidth?: number | null;
+  maxHeight?: number | null;
+  scalePercent?: number | null;
+  quality?: number | null;
+  overwrite?: boolean;
+};
+
+export type ImageTransformFailed = {
+  path: string;
+  reason: string;
+};
+
+export type ImageTransformResult = {
+  created: string[];
+  failed: ImageTransformFailed[];
 };
 
 export type IconResult = {
@@ -100,9 +148,17 @@ export type ModifierKeys = {
 
 export type SortKey = "name" | "extension" | "size" | "modified" | "created" | "attributes";
 
+export type GroupBy = "none" | "type" | "modified" | "size" | "name";
+
 export type SortState = {
   key: SortKey;
   descending: boolean;
+};
+
+export type RecentFolder = {
+  path: string;
+  visits: number;
+  lastVisited: number;
 };
 
 /** What a tab shows: a folder, the drive list, a Deep Search, or the Recycle Bin. */
@@ -120,6 +176,10 @@ export type PaneTab = {
   historyIndex: number;
   /** The Deep Search query of a `search` tab. */
   query?: string;
+  /** Group headers in list view. */
+  groupBy?: GroupBy;
+  /** Flat / Branch view showing all nested files. */
+  flatView?: boolean;
 };
 
 export type TabLocation = {
@@ -166,4 +226,6 @@ export type ExplorerSession = {
   hiddenColumns: ColumnId[];
   /** Details list layout from the file view designer. */
   detailsLayout: DetailsLayout;
+  /** Recently visited folders for fuzzy jump and frecency ranking. */
+  recentFolders?: RecentFolder[];
 };

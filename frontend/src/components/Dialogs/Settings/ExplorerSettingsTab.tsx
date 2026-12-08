@@ -99,6 +99,15 @@ export function ExplorerSettingsTab({ busy, settings, onChange }: ExplorerSettin
         <SettingRow id="explorer-settings-confirm-delete" title="Confirm before deleting" description="Asks before moving items to the Recycle Bin. Shift+Delete always asks.">
           <Switch id="explorer-settings-confirm-delete-switch" label="Confirm before deleting" checked={settings.confirmDelete} disabled={busy} onChange={(next) => set("confirmDelete", next)} />
         </SettingRow>
+        <SettingRow id="explorer-settings-in-app-transfers" title="In-app transfer queue & conflict resolver" description="Supports queuing, pause/resume, and side-by-side conflict comparisons. Turn off to use Windows shell dialogs.">
+          <Switch
+            id="explorer-settings-in-app-transfers-switch"
+            label="In-app transfer queue & conflict resolver"
+            checked={settings.inAppTransfers ?? true}
+            disabled={busy}
+            onChange={(next) => set("inAppTransfers", next)}
+          />
+        </SettingRow>
       </SettingGroup>
 
       <SettingGroup id="explorer-settings-tabs" title="Tabs">

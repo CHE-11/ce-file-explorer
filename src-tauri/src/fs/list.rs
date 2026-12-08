@@ -36,6 +36,8 @@ pub struct FsEntry {
     pub cloud_only: bool,
     /// Lowercase, without the dot. Empty for folders.
     pub extension: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relative_dir: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -200,7 +202,56 @@ fn entry_of(folder: &str, raw: RawEntry) -> FsEntry {
                 | ATTR_RECALL_ON_DATA_ACCESS),
         extension,
         name: raw.name,
+        relative_dir: None,
     }
+}
+
+pub fn list_dir_flat(path: &str, max_entries: Option<usize>) -> Result<DirListing, String> {
+    let path = expand_path(path);
+    if path.is_empty() {
+        return Err("There is no folder to open.".into());
+    }
+    let limit = max_entries.unwrap_or(20_000).clamp(100, 100_000);
+    let mut entries = Vec::new();
+    let mut stack = vec![(path.clone(), String::new())];
+    while let Some((folder, rel)) = stack.pop() {
+        let Ok(raw) = walk::read_dir(&folder) else {
+            continue;
+        };
+        for item in raw {
+            if item.is_dir() {
+                if !item.is_reparse() {
+                    let next_folder = walk::join(&folder, &item.name);
+                    let next_rel = if rel.is_empty() {
+                        item.name.clone()
+                    } else {
+                        format!("{rel}\\{}", item.name)
+                    };
+                    stack.push((next_folder, next_rel));
+                }
+            } else {
+                let mut fs_entry = entry_of(&folder, item);
+                if !rel.is_empty() {
+                    fs_entry.relative_dir = Some(rel.clone());
+                }
+                entries.push(fs_entry);
+                if entries.len() >= limit {
+                    break;
+                }
+            }
+        }
+        if entries.len() >= limit {
+            break;
+        }
+    }
+    let space = crate::storage::drives::space_for(&path);
+    Ok(DirListing {
+        parent: parent_of(&path),
+        free: space.map(|(free, _)| free),
+        total: space.map(|(_, total)| total),
+        entries,
+        path,
+    })
 }
 
 pub fn list_dir(path: &str) -> Result<DirListing, String> {
@@ -242,6 +293,7 @@ pub fn stat(path: &str) -> Result<FsEntry, String> {
             link: false,
             cloud_only: false,
             extension: String::new(),
+            relative_dir: None,
         });
     }
     let raw = walk::stat(&path).ok_or_else(|| format!("{path} does not exist."))?;

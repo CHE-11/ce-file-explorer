@@ -1,9 +1,9 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp, Check, Cloud } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import type { ColumnId, DetailsLayout, FsEntry, SortKey, SortState } from "../../../../types/explorer";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Cloud } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import type { ColumnId, DetailsLayout, FsEntry, GroupBy, SortKey, SortState } from "../../../../types/explorer";
 import { cn } from "../../lib/cn";
-import { displayName, entrySize, THUMBNAIL_EXTENSIONS } from "../../lib/entries";
+import { displayName, entrySize, groupEntries, THUMBNAIL_EXTENSIONS } from "../../lib/entries";
 import { COLUMNS, DEFAULT_DETAILS_LAYOUT } from "../../lib/explorer-store";
 import { formatBytes, formatDateTime, pathId } from "../../lib/format";
 import { iconKey, useThumbnail } from "../../lib/icons";
@@ -17,7 +17,9 @@ import { useNow, type FileViewProps } from "./view-props";
 
 type FileListProps = FileViewProps & {
   sort: SortState;
+  groupBy?: GroupBy;
   onSort: (sort: SortState) => void;
+  onSelectGroup?: (paths: string[]) => void;
   widths: Partial<Record<ColumnId, number>>;
   hiddenColumns: ColumnId[];
   layout: DetailsLayout;
@@ -66,6 +68,7 @@ export function FileList(props: FileListProps) {
     emptyText,
     viewRef,
     sort,
+    groupBy = "none",
     widths,
     hiddenColumns,
     layout = DEFAULT_DETAILS_LAYOUT,
@@ -76,6 +79,7 @@ export function FileList(props: FileListProps) {
   const tallRow = (entry: FsEntry) => variant.thumbRow > 0 && (!variant.thumbsOnlyForMedia || canThumb(entry));
   const heightOf = (entry: FsEntry | undefined) => (entry && tallRow(entry) ? Math.max(variant.thumbRow, rowHeight) : rowHeight);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const columns = variant.columns
     ? variant.columns.map((id) => COLUMNS.find((column) => column.id === id)).filter((column) => column !== undefined)
     : COLUMNS.filter((column) => !hiddenColumns.includes(column.id));
@@ -88,17 +92,50 @@ export function FileList(props: FileListProps) {
     .join(" ");
   const minWidth = columns.reduce((sum, column) => sum + (widths[column.id] ?? column.initial), 0);
 
+  type DisplayRow =
+    | { kind: "group"; id: string; label: string; count: number; paths: string[] }
+    | { kind: "entry"; entry: FsEntry };
+
+  const displayRows = useMemo<DisplayRow[]>(() => {
+    if (groupBy === "none") {
+      return entries.map((entry) => ({ kind: "entry", entry }));
+    }
+    const groups = groupEntries(entries, groupBy, sizes, now);
+    const rows: DisplayRow[] = [];
+    for (const group of groups) {
+      rows.push({
+        kind: "group",
+        id: group.id,
+        label: group.label,
+        count: group.entries.length,
+        paths: group.entries.map((e) => e.path),
+      });
+      if (!collapsedGroups.has(group.id)) {
+        for (const entry of group.entries) {
+          rows.push({ kind: "entry", entry });
+        }
+      }
+    }
+    return rows;
+  }, [entries, groupBy, sizes, now, collapsedGroups]);
+
   const virtualizer = useVirtualizer({
-    count: entries.length,
+    count: displayRows.length,
     getScrollElement: () => viewRef.current,
-    estimateSize: (index) => heightOf(entries[index]),
+    estimateSize: (index) => {
+      const row = displayRows[index];
+      if (!row || row.kind === "group") {
+        return 28;
+      }
+      return heightOf(row.entry);
+    },
     overscan: 12,
     scrollPaddingStart: rowHeight + 4,
   });
 
   useLayoutEffect(() => {
     virtualizer.measure();
-  }, [virtualizer, variant, rowHeight]);
+  }, [virtualizer, variant, rowHeight, groupBy, collapsedGroups]);
 
   const seenFolder = useRef({ path: dropFolder, entries });
   useLayoutEffect(() => {
@@ -109,7 +146,7 @@ export function FileList(props: FileListProps) {
     }
   }, [dropFolder, entries, viewRef]);
 
-  const focusIndex = focused ? entries.findIndex((entry) => entry.path === focused) : -1;
+  const focusIndex = focused ? displayRows.findIndex((row) => row.kind === "entry" && row.entry.path === focused) : -1;
   useEffect(() => {
     if (focusIndex >= 0) {
       virtualizer.scrollToIndex(focusIndex, { align: "auto" });
@@ -134,7 +171,13 @@ export function FileList(props: FileListProps) {
   const marquee = useMarqueeSelect(viewRef, {
     hitTest: (rect) => {
       virtualizer.getTotalSize();
-      return rowsInRect(idPrefix, viewRef.current, entries, virtualizer.measurementsCache, rect);
+      return rowsInRect(
+        idPrefix,
+        viewRef.current,
+        displayRows.map((row) => (row.kind === "entry" ? row.entry.path : null)),
+        virtualizer.measurementsCache,
+        rect,
+      );
     },
     onStart: props.onMarqueeStart,
     onChange: props.onMarqueeChange,
@@ -196,7 +239,63 @@ export function FileList(props: FileListProps) {
         ) : (
           <div id={`${idPrefix}-rows`} role="rowgroup" style={{ height: virtualizer.getTotalSize(), minWidth }} className="relative">
             {virtualizer.getVirtualItems().map((item) => {
-              const entry = entries[item.index];
+              const row = displayRows[item.index];
+              if (!row) {
+                return null;
+              }
+              if (row.kind === "group") {
+                const isCollapsed = collapsedGroups.has(row.id);
+                const groupId = `${idPrefix}-group-${row.id}`;
+                return (
+                  <div
+                    id={groupId}
+                    key={`group:${row.id}`}
+                    data-marquee-ignore=""
+                    ref={virtualizer.measureElement}
+                    data-index={item.index}
+                    style={{ minWidth, height: 28, transform: `translateY(${item.start}px)` }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setCollapsedGroups((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(row.id)) {
+                          next.delete(row.id);
+                        } else {
+                          next.add(row.id);
+                        }
+                        return next;
+                      });
+                    }}
+                    className="group absolute left-0 top-0 flex w-full cursor-pointer items-center gap-1.5 border-b border-zinc-800/80 bg-zinc-900/80 px-2 text-xs font-semibold text-sky-300 select-none hover:bg-zinc-800/70"
+                  >
+                    {isCollapsed ? (
+                      <ChevronRight id={`${groupId}-chevron`} className="size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown id={`${groupId}-chevron`} className="size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                    )}
+                    <span id={`${groupId}-label`} className="truncate">
+                      {row.label}
+                    </span>
+                    <span id={`${groupId}-count`} className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-normal text-zinc-400 tabular-nums">
+                      {row.count}
+                    </span>
+                    {props.onSelectGroup ? (
+                      <button
+                        id={`${groupId}-select`}
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          props.onSelectGroup?.(row.paths);
+                        }}
+                        className="ml-auto rounded px-1.5 py-0.5 text-[10px] font-normal text-zinc-400 opacity-0 group-hover:opacity-100 hover:bg-zinc-700 hover:text-zinc-100"
+                      >
+                        Select group
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              }
+              const entry = row.entry;
               const rowId = `${idPrefix}-row-${pathId(entry.path)}`;
               const isSelected = selected.has(entry.path);
               const size = entrySize(entry, sizes);
@@ -258,6 +357,11 @@ export function FileList(props: FileListProps) {
                             )}
                             {entry.cloudOnly ? (
                               <Cloud id={`${cellId}-cloud`} className="size-3 shrink-0 text-sky-400" aria-label="Online only" />
+                            ) : null}
+                            {entry.relativeDir ? (
+                              <span id={`${cellId}-reldir`} title={entry.relativeDir} className="ml-1 max-w-40 shrink-0 truncate rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                                {entry.relativeDir}
+                              </span>
                             ) : null}
                           </div>
                         );
@@ -478,7 +582,7 @@ function ColumnMenu({
 function rowsInRect(
   idPrefix: string,
   scroll: HTMLElement | null,
-  entries: { path: string }[],
+  pathsByRow: (string | null)[],
   cache: Array<{ start: number; size: number } | undefined>,
   rect: MarqueeRect,
 ) {
@@ -488,14 +592,15 @@ function rowsInRect(
   }
   const rowsTop = rows.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
   const paths: string[] = [];
-  for (let index = 0; index < entries.length; index++) {
+  for (let index = 0; index < pathsByRow.length; index++) {
+    const path = pathsByRow[index];
     const item = cache[index];
-    if (!item) {
+    if (!path || !item) {
       continue;
     }
     const top = rowsTop + item.start;
     if (rect.top < top + item.size && rect.bottom > top) {
-      paths.push(entries[index].path);
+      paths.push(path);
     }
   }
   return paths;

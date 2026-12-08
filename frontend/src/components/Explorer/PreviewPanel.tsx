@@ -1,15 +1,18 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Calculator, ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
+import { Archive, Calculator, ChevronDown, ChevronUp, File, Folder, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { FsEntry, TextPreview } from "../../../../types/explorer";
+import type { DirListing, FsEntry, TextPreview } from "../../../../types/explorer";
+import { extractArchiveTemp, listArchive, readArchiveText } from "../../lib/archive-client";
 import { cn } from "../../lib/cn";
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, PDF_EXTENSIONS, VIDEO_EXTENSIONS, displayName } from "../../lib/entries";
 import { activeTab, useExplorer } from "../../lib/explorer-store";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { formatBytes, plural } from "../../lib/format";
 import { readText } from "../../lib/fs-client";
+import { supportsHighlight, tokenizeLine } from "../../lib/highlight";
 import { iconKey, useIcon, useThumbnail } from "../../lib/icons";
-import { pathKey } from "../../lib/paths";
+import { MarkdownView } from "../../lib/markdown";
+import { isArchiveFile, isArchiveVirtualPath, joinArchivePath, pathKey, splitArchivePath } from "../../lib/paths";
 import { storageMeasure } from "../../lib/storage-client";
 import { FileIcon } from "./FileIcon";
 import { PropertiesTable } from "./PropertiesTable";
@@ -23,10 +26,13 @@ const TEXT_EXTENSIONS = new Set([
   "srt", "vtt", "nfo", "reg", "inf", "kicad_sch", "kicad_pcb", "kicad_pro", "gcode",
 ]);
 
-type Kind = "image" | "video" | "audio" | "pdf" | "text" | "other";
+type Kind = "image" | "video" | "audio" | "pdf" | "text" | "archive" | "other";
 
 function previewKind(entry: FsEntry): Kind {
   const ext = entry.extension;
+  if (isArchiveFile(entry.path)) {
+    return "archive";
+  }
   if (IMAGE_EXTENSIONS.has(ext)) {
     return "image";
   }
@@ -131,6 +137,7 @@ export function PreviewPanel({ pane, placement, width, height, collapsed = false
           <EntryPreview
             key={entry.path}
             idPrefix={id}
+            pane={pane}
             compact={compact}
             entry={entry}
             showExtensions={state.settings.showExtensions}
@@ -294,23 +301,52 @@ function SelectionSummary({
 
 function EntryPreview({
   idPrefix,
+  pane,
   compact,
   entry,
   showExtensions,
   measured,
 }: {
   idPrefix: string;
+  pane: number;
   compact: boolean;
   entry: FsEntry;
   showExtensions: boolean;
   measured: number | null;
 }) {
+  const actions = useExplorerActions();
   const kind = entry.isDir ? "folder" : previewKind(entry);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [folderSize, setFolderSize] = useState<{ size: number; files: number } | null>(null);
   const [measuring, setMeasuring] = useState(false);
-  const source = entry.isDir || entry.cloudOnly ? "" : convertFileSrc(entry.path);
+  const [resolvedPath, setResolvedPath] = useState<string>("");
+  const virtual = splitArchivePath(entry.path);
+  const needsMediaFile = !entry.isDir && !entry.cloudOnly && (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf");
+
+  useEffect(() => {
+    setResolvedPath("");
+    if (!needsMediaFile) {
+      return;
+    }
+    if (!virtual) {
+      setResolvedPath(entry.path);
+      return;
+    }
+    let live = true;
+    void extractArchiveTemp(virtual.archive, virtual.inner)
+      .then((tempPath) => {
+        if (live) {
+          setResolvedPath(tempPath);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [entry.path, needsMediaFile, virtual?.archive, virtual?.inner]);
+
+  const source = resolvedPath ? convertFileSrc(resolvedPath) : "";
 
   const measure = async () => {
     setMeasuring(true);
@@ -331,6 +367,15 @@ function EntryPreview({
       <div id={`${idPrefix}-media`} className="flex min-h-16 items-center justify-center overflow-hidden rounded-md border border-zinc-800 bg-zinc-950">
         {entry.cloudOnly ? (
           <ShellPreview idPrefix={idPrefix} compact={compact} entry={entry} note="This file is online only. Open it to download a copy." />
+        ) : kind === "archive" ? (
+          <ArchivePreview
+            idPrefix={idPrefix}
+            compact={compact}
+            archivePath={entry.path}
+            onOpenArchive={() => actions.openFolder(pane, joinArchivePath(entry.path, ""))}
+          />
+        ) : needsMediaFile && !source ? (
+          <Loader2 id={`${idPrefix}-media-loading`} className="m-4 size-4 animate-spin text-zinc-500" aria-label="Loading preview" />
         ) : kind === "image" ? (
           <div id={`${idPrefix}-image-wrap`} className="checker-bg flex w-full items-center justify-center">
             <img
@@ -372,7 +417,7 @@ function EntryPreview({
           {displayName(entry, showExtensions)}
         </p>
       </div>
-      {entry.isDir && folderSize === null && measured === null ? (
+      {entry.isDir && !isArchiveVirtualPath(entry.path) && folderSize === null && measured === null ? (
         <button
           id={`${idPrefix}-measure`}
           type="button"
@@ -400,8 +445,89 @@ function EntryPreview({
   );
 }
 
+function ArchivePreview({
+  idPrefix,
+  compact,
+  archivePath,
+  onOpenArchive,
+}: {
+  idPrefix: string;
+  compact: boolean;
+  archivePath: string;
+  onOpenArchive: () => void;
+}) {
+  const [listing, setListing] = useState<DirListing | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setListing(null);
+    setError(null);
+    void listArchive(archivePath, "")
+      .then((res) => {
+        if (live) {
+          setListing(res);
+        }
+      })
+      .catch((caught) => {
+        if (live) {
+          setError(String(caught));
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [archivePath]);
+
+  if (error) {
+    return (
+      <p id={`${idPrefix}-archive-error`} className="p-3 text-xs text-red-300">
+        {error}
+      </p>
+    );
+  }
+  if (!listing) {
+    return <Loader2 id={`${idPrefix}-archive-loading`} className="m-4 size-4 animate-spin text-zinc-500" aria-label="Loading archive" />;
+  }
+
+  return (
+    <div id={`${idPrefix}-archive`} className="flex w-full flex-col">
+      <div id={`${idPrefix}-archive-head`} className="flex items-center justify-between border-b border-zinc-800 px-2.5 py-1.5 text-xs">
+        <span id={`${idPrefix}-archive-count`} className="flex items-center gap-1.5 text-zinc-400">
+          <Archive id={`${idPrefix}-archive-icon`} className="size-3.5 text-amber-300" aria-hidden="true" />
+          {plural(listing.entries.length, "top-level item")}
+        </span>
+        <button
+          id={`${idPrefix}-archive-open`}
+          type="button"
+          onClick={onOpenArchive}
+          className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-zinc-800"
+        >
+          Browse archive
+        </button>
+      </div>
+      <div id={`${idPrefix}-archive-list`} className={cn("divide-y divide-zinc-900 overflow-y-auto px-2 py-1 text-xs", compact ? "max-h-28" : "max-h-64")}>
+        {listing.entries.slice(0, 40).map((item, idx) => (
+          <div id={`${idPrefix}-archive-row-${idx}`} key={item.path} className="flex items-center gap-2 py-1 text-zinc-300">
+            {item.isDir ? <Folder id={`${idPrefix}-archive-row-${idx}-icon`} className="size-3.5 shrink-0 text-amber-300/80" /> : <File id={`${idPrefix}-archive-row-${idx}-icon`} className="size-3.5 shrink-0 text-zinc-500" />}
+            <span id={`${idPrefix}-archive-row-${idx}-name`} className="min-w-0 flex-1 truncate">
+              {item.name}
+            </span>
+            {!item.isDir ? (
+              <span id={`${idPrefix}-archive-row-${idx}-size`} className="shrink-0 text-[11px] text-zinc-500 tabular-nums">
+                {formatBytes(item.size)}
+              </span>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ShellPreview({ idPrefix, compact, entry, note }: { idPrefix: string; compact: boolean; entry: FsEntry; note?: string }) {
-  const thumbnail = useThumbnail(entry.cloudOnly ? null : entry.path, entry.isDir ? 32 : 512, entry.modified);
+  const virtual = isArchiveVirtualPath(entry.path);
+  const thumbnail = useThumbnail(entry.cloudOnly || virtual ? null : entry.path, entry.isDir ? 32 : 512, entry.modified);
   return (
     <div id={`${idPrefix}-shell`} className={cn("flex w-full flex-col items-center", entry.isDir ? "p-1.5" : "gap-2 p-4")}>
       {thumbnail ? (
@@ -427,12 +553,20 @@ function ShellPreview({ idPrefix, compact, entry, note }: { idPrefix: string; co
 function TextView({ idPrefix, compact, entry }: { idPrefix: string; compact: boolean; entry: FsEntry }) {
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isMarkdown = entry.extension === "md" || entry.extension === "markdown";
+  const [renderedMd, setRenderedMd] = useState(isMarkdown);
+
+  useEffect(() => {
+    setRenderedMd(entry.extension === "md" || entry.extension === "markdown");
+  }, [entry.path, entry.extension]);
 
   useEffect(() => {
     let live = true;
     setPreview(null);
     setError(null);
-    void readText(entry.path, TEXT_LIMIT)
+    const virtual = splitArchivePath(entry.path);
+    const loader = virtual ? readArchiveText(virtual.archive, virtual.inner, TEXT_LIMIT) : readText(entry.path, TEXT_LIMIT);
+    void loader
       .then((next) => {
         if (live) {
           setPreview(next);
@@ -462,25 +596,55 @@ function TextView({ idPrefix, compact, entry }: { idPrefix: string; compact: boo
     return <ShellPreview idPrefix={idPrefix} compact={compact} entry={entry} note="Binary file. No text preview." />;
   }
   const lines = preview.text.split(/\r?\n/);
+  const highlight = supportsHighlight(entry.extension);
+
   return (
-    <div id={`${idPrefix}-text`} className={cn("w-full overflow-auto", compact ? "max-h-36" : "max-h-[60vh]")}>
-      <pre id={`${idPrefix}-text-content`} className="m-0 p-2 font-mono text-[11px] leading-4 text-zinc-300 select-text">
-        {lines.map((line, index) => (
-          <div id={`${idPrefix}-text-line-${index}`} key={index} className="flex">
-            <span id={`${idPrefix}-text-line-${index}-number`} className="mr-3 w-8 shrink-0 text-right text-zinc-600 select-none">
-              {index + 1}
-            </span>
-            <span id={`${idPrefix}-text-line-${index}-text`} className="whitespace-pre">
-              {line || " "}
-            </span>
-          </div>
-        ))}
-      </pre>
-      {preview.truncated ? (
-        <p id={`${idPrefix}-text-truncated`} className="border-t border-zinc-800 px-2 py-1 text-xs text-zinc-500">
-          Showing the first {formatBytes(TEXT_LIMIT)} of {formatBytes(preview.size)}.
-        </p>
+    <div id={`${idPrefix}-text-wrap`} className="flex w-full flex-col">
+      {isMarkdown ? (
+        <div id={`${idPrefix}-md-bar`} className="flex items-center justify-end gap-1 border-b border-zinc-800 px-2 py-1">
+          <button
+            id={`${idPrefix}-md-toggle`}
+            type="button"
+            onClick={() => setRenderedMd((v) => !v)}
+            className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-800"
+          >
+            {renderedMd ? "View raw" : "Render Markdown"}
+          </button>
+        </div>
       ) : null}
+      <div id={`${idPrefix}-text`} className={cn("w-full overflow-auto", compact ? "max-h-36" : "max-h-[60vh]")}>
+        {isMarkdown && renderedMd ? (
+          <MarkdownView idPrefix={idPrefix} source={preview.text} />
+        ) : (
+          <pre id={`${idPrefix}-text-content`} className="m-0 p-2 font-mono text-[11px] leading-4 text-zinc-300 select-text">
+            {lines.map((line, index) => (
+              <div id={`${idPrefix}-text-line-${index}`} key={index} className="flex">
+                <span id={`${idPrefix}-text-line-${index}-number`} className="mr-3 w-8 shrink-0 text-right text-zinc-600 select-none">
+                  {index + 1}
+                </span>
+                <span id={`${idPrefix}-text-line-${index}-text`} className="whitespace-pre">
+                  {highlight
+                    ? tokenizeLine(line || " ", entry.extension).map((span, sIdx) =>
+                        span.cls ? (
+                          <span id={`${idPrefix}-text-line-${index}-s-${sIdx}`} key={sIdx} className={span.cls}>
+                            {span.text}
+                          </span>
+                        ) : (
+                          span.text
+                        ),
+                      )
+                    : line || " "}
+                </span>
+              </div>
+            ))}
+          </pre>
+        )}
+        {preview.truncated ? (
+          <p id={`${idPrefix}-text-truncated`} className="border-t border-zinc-800 px-2 py-1 text-xs text-zinc-500">
+            Showing the first {formatBytes(TEXT_LIMIT)} of {formatBytes(preview.size)}.
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

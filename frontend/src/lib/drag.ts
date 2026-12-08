@@ -1,7 +1,7 @@
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { useSyncExternalStore } from "react";
 import { cachedIcon } from "./icons";
-import { isInside, parentPath, samePath, volumeOf } from "./paths";
+import { isArchiveVirtualPath, isInside, parentPath, samePath, volumeOf } from "./paths";
 
 /**
  * Drag and drop inside the window runs on pointer events, because WebView2 hands
@@ -13,6 +13,7 @@ export type DropTarget =
   | { kind: "folder"; path: string; element: HTMLElement }
   | { kind: "favorites"; groupId: string; index: number; element: HTMLElement }
   | { kind: "recycle"; element: HTMLElement }
+  | { kind: "basket"; element: HTMLElement }
   | { kind: "groupOrder"; index: number; element: HTMLElement };
 
 export type AliasDrag = {
@@ -97,11 +98,20 @@ export function dropTargetAt(x: number, y: number, paths: string[], folders: boo
   if (alias && element instanceof Element) {
     return aliasTargetAt(element, y, alias);
   }
-  const marked = element instanceof Element ? element.closest<HTMLElement>("[data-drop-path], [data-drop-favorites], [data-drop-recycle]") : null;
+  const marked = element instanceof Element ? element.closest<HTMLElement>("[data-drop-path], [data-drop-favorites], [data-drop-recycle], [data-drop-basket]") : null;
   if (!marked) {
     return null;
   }
+  if (marked.dataset.dropBasket !== undefined) {
+    if (paths.length === 0 || paths.some(isArchiveVirtualPath)) {
+      return null;
+    }
+    return { kind: "basket", element: marked };
+  }
   if (marked.dataset.dropRecycle !== undefined) {
+    if (paths.some(isArchiveVirtualPath)) {
+      return null;
+    }
     return paths.length > 0 ? { kind: "recycle", element: marked } : null;
   }
   const groupId = marked.dataset.dropFavorites;
@@ -195,6 +205,9 @@ function aliasSlot(groupId: string, at: number, alias: AliasDrag, fallback: HTML
 
 /** True when every item already sits in `folder`, so a move there is a no-op. */
 export function alreadyIn(paths: string[], folder: string) {
+  if (paths.some(isArchiveVirtualPath)) {
+    return false;
+  }
   return paths.every((path) => {
     const parent = parentPath(path);
     return parent !== null && samePath(parent, folder);

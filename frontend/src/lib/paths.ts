@@ -1,12 +1,74 @@
+export const ARCHIVE_EXTENSIONS = new Set(["zip", "tar", "tgz", "gz", "7z"]);
+
+export function isArchiveVirtualPath(path: string) {
+  return path.includes("::");
+}
+
+export function isArchiveFile(path: string) {
+  if (!path || isArchiveVirtualPath(path)) {
+    return false;
+  }
+  const lower = path.trim().toLowerCase();
+  const dot = lower.lastIndexOf(".");
+  if (dot < 0) {
+    return false;
+  }
+  return ARCHIVE_EXTENSIONS.has(lower.slice(dot + 1));
+}
+
+export function splitArchivePath(path: string): { archive: string; inner: string } | null {
+  const index = path.indexOf("::");
+  if (index < 0) {
+    return null;
+  }
+  const archive = normalizeRealPath(path.slice(0, index));
+  const inner = path
+    .slice(index + 2)
+    .replace(/\\/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+  return { archive, inner };
+}
+
+export function joinArchivePath(archive: string, inner = "") {
+  const cleanArchive = normalizeRealPath(archive);
+  const cleanInner = inner.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  return cleanInner ? `${cleanArchive}::${cleanInner}` : `${cleanArchive}::`;
+}
+
+export function archiveParentPath(virtualPath: string): string | null {
+  const parsed = splitArchivePath(virtualPath);
+  if (!parsed) {
+    return parentPath(virtualPath);
+  }
+  if (!parsed.inner) {
+    return parentPath(parsed.archive);
+  }
+  const slash = parsed.inner.lastIndexOf("/");
+  if (slash < 0) {
+    return joinArchivePath(parsed.archive, "");
+  }
+  return joinArchivePath(parsed.archive, parsed.inner.slice(0, slash));
+}
+
 /** Matches `normalize_path` in `src-tauri/src/fs/list.rs`, so the same folder always has the same string. */
 export function normalizePath(path: string) {
+  if (path.includes("::")) {
+    const parsed = splitArchivePath(path);
+    if (parsed) {
+      return joinArchivePath(parsed.archive, parsed.inner);
+    }
+  }
+  return normalizeRealPath(path);
+}
+
+function normalizeRealPath(path: string) {
   const trimmed = path.trim().replace(/^"+|"+$/g, "").replace(/\//g, "\\");
   if (/^[A-Za-z]:/.test(trimmed)) {
     const drive = trimmed[0].toUpperCase();
     const rest = trimmed.slice(2).replace(/\\+$/, "").replace(/^\\+/, "");
     return rest ? `${drive}:\\${rest}` : `${drive}:\\`;
   }
-  const stripped = trimmed.replace(/\\+$/, "");
+  const stripped = trimmed.trim().replace(/\\+$/, "");
   return stripped || trimmed;
 }
 
@@ -61,6 +123,9 @@ function placeToken(path: string) {
 
 /** The folder that holds `path`, or null for a drive root or a share root. */
 export function parentPath(path: string) {
+  if (isArchiveVirtualPath(path)) {
+    return archiveParentPath(path);
+  }
   const normalized = normalizePath(path);
   if (isDriveRoot(normalized)) {
     return null;
@@ -85,6 +150,14 @@ export function joinPath(folder: string, name: string) {
 }
 
 export function nameOf(path: string) {
+  const virtual = splitArchivePath(path);
+  if (virtual) {
+    if (!virtual.inner) {
+      return nameOf(virtual.archive);
+    }
+    const idx = virtual.inner.lastIndexOf("/");
+    return idx < 0 ? virtual.inner : virtual.inner.slice(idx + 1);
+  }
   const normalized = normalizePath(path);
   if (isDriveRoot(normalized)) {
     return normalized.slice(0, 2);

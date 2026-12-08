@@ -1,31 +1,50 @@
 import { useMemo, useRef, type Dispatch } from "react";
 import type { ExplorerSettings, FavoriteGroup } from "../../../types/app";
-import { groupIndex, withoutPlacesGroup } from "./places-group";
-import type { FsEntry, TabLocation } from "../../../types/explorer";
+import type { FsEntry, ImageFormat, ImageTransformRequest, TabLocation } from "../../../types/explorer";
+import { compressZip, extractArchiveEntries, extractArchiveSmart, extractArchiveTemp } from "./archive-client";
 import { activeTab, newId, useExplorer, type ExplorerAction, type ExplorerState } from "./explorer-store";
+import { plural } from "./format";
 import {
   clearClipboard,
   clipboardFiles,
   clipboardSaveImage,
-  expandPath,
-  copyPaths,
   copyAs,
+  copyPaths,
   createFile,
-  templatesDir,
   createFolder,
   createShortcut,
   deletePaths,
+  expandPath,
   movePaths,
   renamePath,
   setClipboardFiles,
+  templatesDir,
+  transformImages,
   writeNewFile,
 } from "./fs-client";
 import { messageOf } from "./message";
+import type { UndoEntry } from "./operation-history";
 import { pastedUrl, screenshotName, textFileName } from "./paste-text";
-import { freeName, isRecycleBinPath, isThisPcPath, nameOf, parentPath, pathKey, placeLabel, samePath } from "./paths";
-import { sidebarIcon, withoutSidebarIcon } from "./sidebar-icons";
+import {
+  freeName,
+  isArchiveFile,
+  isArchiveVirtualPath,
+  isRecycleBinPath,
+  isThisPcPath,
+  joinArchivePath,
+  joinPath,
+  nameOf,
+  parentPath,
+  pathKey,
+  placeLabel,
+  samePath,
+  splitArchivePath,
+} from "./paths";
+import { groupIndex, withoutPlacesGroup } from "./places-group";
+import { listRecycleBin, restoreRecycleItems } from "./recycle-bin-client";
+import { applyRename } from "./rename-client";
 import { shellContextMenu, shellOpen, shellOpenTerminal, shellOpenWith, shellProperties, shellReveal } from "./shell-client";
-import { plural } from "./format";
+import { sidebarIcon, withoutSidebarIcon } from "./sidebar-icons";
 
 export type ExplorerActions = ReturnType<typeof createActions>;
 
@@ -143,6 +162,20 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         openFolder(pane, entry.path);
         return;
       }
+      if (isArchiveFile(entry.path)) {
+        openFolder(pane, joinArchivePath(entry.path, ""));
+        return;
+      }
+      const virtual = splitArchivePath(entry.path);
+      if (virtual) {
+        try {
+          const tempPath = await extractArchiveTemp(virtual.archive, virtual.inner);
+          await shellOpen(tempPath);
+        } catch (error) {
+          fail(error);
+        }
+        return;
+      }
       try {
         await shellOpen(entry.path);
       } catch (error) {
@@ -151,18 +184,22 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
     },
 
     async openPaths(pane: number, entries: Pick<FsEntry, "path" | "isDir">[]) {
-      const folders = entries.filter((entry) => entry.isDir);
-      const files = entries.filter((entry) => !entry.isDir);
+      const folders = entries.filter((entry) => entry.isDir || isArchiveFile(entry.path));
+      const files = entries.filter((entry) => !entry.isDir && !isArchiveFile(entry.path));
       if (folders.length === 1 && files.length === 0) {
-        openFolder(pane, folders[0].path);
+        const target = folders[0];
+        openFolder(pane, target.isDir ? target.path : joinArchivePath(target.path, ""));
         return;
       }
       for (const folder of folders) {
-        dispatch({ type: "openTab", pane, location: { kind: "folder", path: folder.path }, activate: false });
+        const locPath = folder.isDir ? folder.path : joinArchivePath(folder.path, "");
+        dispatch({ type: "openTab", pane, location: { kind: "folder", path: locPath }, activate: false });
       }
       for (const file of files.slice(0, 20)) {
         try {
-          await shellOpen(file.path);
+          const virtual = splitArchivePath(file.path);
+          const openTarget = virtual ? await extractArchiveTemp(virtual.archive, virtual.inner) : file.path;
+          await shellOpen(openTarget);
         } catch (error) {
           fail(error);
         }
@@ -280,13 +317,49 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
           });
           return;
         }
-        const result = files.cut ? await movePaths(files.paths, destination) : await copyPaths(files.paths, destination);
+        const inApp = read().settings.inAppTransfers ?? true;
+        const result = files.cut ? await movePaths(files.paths, destination, inApp) : await copyPaths(files.paths, destination, inApp);
         if (files.cut) {
           await clearClipboard().catch(() => undefined);
           dispatch({ type: "cut", paths: [] });
         }
         actions.selectCreated(pane, destination, result.created);
         refreshFolders([destination, ...(files.cut ? parentsOf(files.paths) : [])]);
+        if (result.created.length > 0) {
+          const opId = newId();
+          const entry: UndoEntry = files.cut
+            ? {
+                id: opId,
+                timestamp: Date.now(),
+                label: `Move ${plural(result.created.length, "item")}`,
+                kind: "move",
+                pairs:
+                  result.movedPairs && result.movedPairs.length > 0
+                    ? result.movedPairs
+                    : files.paths.slice(0, result.created.length).map((from, idx) => ({ from, to: result.created[idx] ?? joinPath(destination, nameOf(from)) })),
+              }
+            : {
+                id: opId,
+                timestamp: Date.now(),
+                label: `Copy ${plural(result.created.length, "item")}`,
+                kind: "copy",
+                created: result.created,
+              };
+          dispatch({
+            type: "recordOperation",
+            entry,
+            activity: {
+              id: newId(),
+              timestamp: Date.now(),
+              kind: files.cut ? "move" : "copy",
+              title: `${files.cut ? "Moved" : "Copied"} ${plural(result.created.length, "item")}`,
+              detail: destination,
+              status: result.aborted ? "cancelled" : "success",
+              folder: destination,
+              undoId: opId,
+            },
+          });
+        }
         if (result.aborted) {
           notify("Some items were not pasted.");
         }
@@ -307,11 +380,56 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
       if (paths.length === 0) {
         return;
       }
+      if (isArchiveVirtualPath(destination)) {
+        notify("Cannot transfer files into an archive folder directly.", "error");
+        return;
+      }
+      const virtual = splitArchivePath(paths[0]);
+      if (virtual && paths.every((p) => isArchiveVirtualPath(p))) {
+        await actions.extractEntries(virtual.archive, paths, destination, pane);
+        return;
+      }
       try {
-        const result = copy ? await copyPaths(paths, destination) : await movePaths(paths, destination);
+        const inApp = read().settings.inAppTransfers ?? true;
+        const result = copy ? await copyPaths(paths, destination, inApp) : await movePaths(paths, destination, inApp);
         refreshFolders([destination, ...(copy ? [] : parentsOf(paths))]);
         if (pane !== undefined) {
           actions.selectCreated(pane, destination, result.created);
+        }
+        if (result.created.length > 0) {
+          const opId = newId();
+          const entry: UndoEntry = copy
+            ? {
+                id: opId,
+                timestamp: Date.now(),
+                label: `Copy ${plural(result.created.length, "item")}`,
+                kind: "copy",
+                created: result.created,
+              }
+            : {
+                id: opId,
+                timestamp: Date.now(),
+                label: `Move ${plural(result.created.length, "item")}`,
+                kind: "move",
+                pairs:
+                  result.movedPairs && result.movedPairs.length > 0
+                    ? result.movedPairs
+                    : paths.slice(0, result.created.length).map((from, idx) => ({ from, to: result.created[idx] ?? joinPath(destination, nameOf(from)) })),
+              };
+          dispatch({
+            type: "recordOperation",
+            entry,
+            activity: {
+              id: newId(),
+              timestamp: Date.now(),
+              kind: copy ? "copy" : "move",
+              title: `${copy ? "Copied" : "Moved"} ${plural(result.created.length, "item")}`,
+              detail: destination,
+              status: result.aborted ? "cancelled" : "success",
+              folder: destination,
+              undoId: opId,
+            },
+          });
         }
         if (result.aborted) {
           notify(copy ? "Some items were not copied." : "Some items were not moved.");
@@ -342,6 +460,42 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         try {
           const result = await deletePaths(paths, permanent);
           refreshFolders(parentsOf(paths));
+          if (!permanent && result.removed > 0) {
+            const opId = newId();
+            dispatch({
+              type: "recordOperation",
+              entry: {
+                id: opId,
+                timestamp: Date.now(),
+                label: `Delete ${plural(result.removed, "item")}`,
+                kind: "delete",
+                paths,
+              },
+              activity: {
+                id: newId(),
+                timestamp: Date.now(),
+                kind: "delete",
+                title: `Recycled ${plural(result.removed, "item")}`,
+                detail: parentsOf(paths)[0] ?? "",
+                status: "success",
+                folder: parentsOf(paths)[0] ?? undefined,
+                undoId: opId,
+              },
+            });
+          } else if (permanent && result.removed > 0) {
+            dispatch({
+              type: "logActivity",
+              activity: {
+                id: newId(),
+                timestamp: Date.now(),
+                kind: "delete",
+                title: `Permanently deleted ${plural(result.removed, "item")}`,
+                detail: parentsOf(paths)[0] ?? "",
+                status: "success",
+                folder: parentsOf(paths)[0] ?? undefined,
+              },
+            });
+          }
           if (result.failedCount > 0) {
             const first = result.failed[0];
             notify(
@@ -399,6 +553,28 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
       try {
         const renamed = await renamePath(path, trimmed);
         dispatch({ type: "expectSelect", tabId, path: renamed });
+        const opId = newId();
+        dispatch({
+          type: "recordOperation",
+          entry: {
+            id: opId,
+            timestamp: Date.now(),
+            label: `Rename "${nameOf(path)}"`,
+            kind: "rename",
+            from: path,
+            to: renamed,
+          },
+          activity: {
+            id: newId(),
+            timestamp: Date.now(),
+            kind: "rename",
+            title: `Renamed ${nameOf(path)} → ${nameOf(renamed)}`,
+            detail: parentPath(renamed) ?? "",
+            status: "success",
+            folder: parentPath(renamed) ?? undefined,
+            undoId: opId,
+          },
+        });
       } catch (error) {
         fail(error);
       }
@@ -417,6 +593,28 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         const created = kind === "folder" ? await createFolder(tab.path, name) : await createFile(tab.path, name);
         dispatch({ type: "expectSelect", tabId: tab.id, path: created, rename: true });
         refreshFolders([tab.path]);
+        const opId = newId();
+        dispatch({
+          type: "recordOperation",
+          entry: {
+            id: opId,
+            timestamp: Date.now(),
+            label: `Create ${nameOf(created)}`,
+            kind: "create",
+            paths: [created],
+            isDir: kind === "folder",
+          },
+          activity: {
+            id: newId(),
+            timestamp: Date.now(),
+            kind: "create",
+            title: `Created ${nameOf(created)}`,
+            detail: tab.path,
+            status: "success",
+            folder: tab.path,
+            undoId: opId,
+          },
+        });
       } catch (error) {
         fail(error);
       }
@@ -433,6 +631,28 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         const created = kind === "folder" ? await createFolder(tab.path, name) : await createFile(tab.path, name);
         dispatch({ type: "expectSelect", tabId: tab.id, path: created, rename: false });
         refreshFolders([tab.path]);
+        const opId = newId();
+        dispatch({
+          type: "recordOperation",
+          entry: {
+            id: opId,
+            timestamp: Date.now(),
+            label: `Create ${nameOf(created)}`,
+            kind: "create",
+            paths: [created],
+            isDir: kind === "folder",
+          },
+          activity: {
+            id: newId(),
+            timestamp: Date.now(),
+            kind: "create",
+            title: `Created ${nameOf(created)}`,
+            detail: tab.path,
+            status: "success",
+            folder: tab.path,
+            undoId: opId,
+          },
+        });
       } catch (error) {
         fail(error);
       }
@@ -724,6 +944,358 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
       });
       dispatch({ type: "alias", request: null });
       notify(`Alias "${alias}" saved`);
+    },
+
+    openImageConvert(paths: string[], initialFormat?: ImageFormat) {
+      if (paths.length > 0) {
+        dispatch({ type: "imageConvert", request: { paths, initialFormat } });
+      }
+    },
+
+    async convertImages(request: ImageTransformRequest) {
+      try {
+        const result = await transformImages(request);
+        const folders = Array.from(new Set(request.paths.map((p) => parentPath(p)).filter((p): p is string => !!p)));
+        refreshFolders(folders);
+        if (result.created.length > 0) {
+          const opId = !request.overwrite ? newId() : undefined;
+          dispatch({
+            type: "recordOperation",
+            entry: opId
+              ? {
+                  id: opId,
+                  timestamp: Date.now(),
+                  label: `Convert ${plural(result.created.length, "image")}`,
+                  kind: "create",
+                  paths: result.created,
+                  isDir: false,
+                }
+              : undefined,
+            activity: {
+              id: newId(),
+              timestamp: Date.now(),
+              kind: "image",
+              title: `Converted ${plural(result.created.length, "image")} (${request.format.toUpperCase()})`,
+              detail: folders[0] ?? "",
+              status: result.failed.length > 0 ? "error" : "success",
+              folder: folders[0],
+              undoId: opId,
+            },
+          });
+        }
+        if (result.failed.length > 0) {
+          notify(`${plural(result.created.length, "image")} converted; ${result.failed[0].reason}`, "error");
+        } else {
+          notify(`Converted ${plural(result.created.length, "image")}`);
+        }
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async extractSmart(pane: number, archive: string, forceSubfolder = false) {
+      const dest = parentPath(archive) ?? folderOf(pane);
+      if (!dest) {
+        notify("Cannot determine destination folder.", "error");
+        return;
+      }
+      try {
+        const result = await extractArchiveSmart(archive, dest, forceSubfolder);
+        refreshFolders([dest]);
+        actions.selectCreated(pane, dest, result.created);
+        if (result.created.length > 0) {
+          const opId = newId();
+          dispatch({
+            type: "recordOperation",
+            entry: {
+              id: opId,
+              timestamp: Date.now(),
+              label: `Extract ${nameOf(archive)}`,
+              kind: "create",
+              paths: result.created,
+              isDir: false,
+            },
+            activity: {
+              id: newId(),
+              timestamp: Date.now(),
+              kind: "extract",
+              title: `Extracted ${nameOf(archive)}`,
+              detail: dest,
+              status: result.aborted ? "cancelled" : "success",
+              folder: dest,
+              undoId: opId,
+            },
+          });
+        }
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async extractEntries(archive: string, entries: string[], destination: string, pane?: number) {
+      try {
+        const result = await extractArchiveEntries(archive, entries, destination);
+        refreshFolders([destination]);
+        if (pane !== undefined) {
+          actions.selectCreated(pane, destination, result.created);
+        }
+        if (result.created.length > 0) {
+          dispatch({
+            type: "logActivity",
+            activity: {
+              id: newId(),
+              timestamp: Date.now(),
+              kind: "extract",
+              title: `Extracted ${plural(entries.length, "item")} from ${nameOf(archive)}`,
+              detail: destination,
+              status: result.aborted ? "cancelled" : "success",
+              folder: destination,
+            },
+          });
+        }
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async compressToZip(pane: number, paths: string[]) {
+      if (paths.length === 0) {
+        return;
+      }
+      const realPaths = paths.filter((p) => !isArchiveVirtualPath(p));
+      if (realPaths.length === 0) {
+        notify("Cannot compress virtual archive items directly.", "error");
+        return;
+      }
+      const folder = parentPath(realPaths[0]) ?? folderOf(pane);
+      if (!folder) {
+        return;
+      }
+      const base = realPaths.length === 1 ? nameOf(realPaths[0]).replace(/\.[^.]+$/, "") : `${nameOf(folder) || "Archive"}`;
+      const outputZip = joinPath(folder, `${base}.zip`);
+      try {
+        const result = await compressZip(realPaths, outputZip);
+        refreshFolders([folder]);
+        actions.selectCreated(pane, folder, result.created);
+        if (result.created.length > 0) {
+          const opId = newId();
+          dispatch({
+            type: "recordOperation",
+            entry: {
+              id: opId,
+              timestamp: Date.now(),
+              label: `Compress ${nameOf(result.created[0])}`,
+              kind: "create",
+              paths: result.created,
+              isDir: false,
+            },
+            activity: {
+              id: newId(),
+              timestamp: Date.now(),
+              kind: "compress",
+              title: `Compressed ${nameOf(result.created[0])}`,
+              detail: folder,
+              status: result.aborted ? "cancelled" : "success",
+              folder,
+              undoId: opId,
+            },
+          });
+        }
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async undo() {
+      const entry = read().undoStack[read().undoStack.length - 1];
+      if (!entry) {
+        notify("Nothing to undo.");
+        return;
+      }
+      try {
+        let redoEntry: UndoEntry | undefined;
+        const folders = new Set<string>();
+        if (entry.kind === "rename") {
+          await renamePath(entry.to, nameOf(entry.from));
+          const p = parentPath(entry.from);
+          if (p) {
+            folders.add(p);
+          }
+          redoEntry = { ...entry };
+        } else if (entry.kind === "batch-rename") {
+          const reversed = entry.pairs
+            .slice()
+            .reverse()
+            .map((p) => ({ from: p.to, to: p.from, ok: true, message: "Ready" }));
+          await applyRename(reversed);
+          for (const p of entry.pairs) {
+            const parent = parentPath(p.from);
+            if (parent) {
+              folders.add(parent);
+            }
+          }
+          redoEntry = { ...entry };
+        } else if (entry.kind === "create" || entry.kind === "copy") {
+          const paths = entry.kind === "create" ? entry.paths : entry.created;
+          await deletePaths(paths, false);
+          for (const p of paths) {
+            const parent = parentPath(p);
+            if (parent) {
+              folders.add(parent);
+            }
+          }
+          redoEntry = { id: entry.id, timestamp: Date.now(), label: entry.label, kind: "delete", paths };
+        } else if (entry.kind === "move") {
+          const nextPairs: { from: string; to: string }[] = [];
+          for (const pair of entry.pairs) {
+            const origParent = parentPath(pair.from);
+            if (!origParent) {
+              continue;
+            }
+            const res = await movePaths([pair.to], origParent, true);
+            const restored = res.created[0];
+            if (restored && nameOf(restored) !== nameOf(pair.from)) {
+              await renamePath(restored, nameOf(pair.from)).catch(() => undefined);
+            }
+            folders.add(origParent);
+            const dstParent = parentPath(pair.to);
+            if (dstParent) {
+              folders.add(dstParent);
+            }
+            nextPairs.push(pair);
+          }
+          redoEntry = { ...entry, pairs: nextPairs };
+        } else if (entry.kind === "delete") {
+          const listing = await listRecycleBin();
+          const wantedKeys = new Set(entry.paths.map(pathKey));
+          const matchedIds: string[] = [];
+          for (const item of listing.items) {
+            const key = pathKey(item.originalPath);
+            if (wantedKeys.has(key)) {
+              matchedIds.push(item.id);
+              wantedKeys.delete(key);
+              const parent = parentPath(item.originalPath);
+              if (parent) {
+                folders.add(parent);
+              }
+            }
+          }
+          if (matchedIds.length === 0) {
+            notify("Deleted items are no longer in the Recycle Bin.", "error");
+            return;
+          }
+          await restoreRecycleItems(matchedIds);
+          redoEntry = { id: entry.id, timestamp: Date.now(), label: entry.label, kind: "copy", created: entry.paths };
+        }
+        refreshFolders(Array.from(folders));
+        dispatch({
+          type: "undoApplied",
+          id: entry.id,
+          redoEntry,
+          activity: {
+            id: newId(),
+            timestamp: Date.now(),
+            kind: entry.kind,
+            title: `Undid: ${entry.label}`,
+            detail: Array.from(folders)[0] ?? "",
+            status: "success",
+            folder: Array.from(folders)[0],
+          },
+        });
+        notify(`Undid ${entry.label}`);
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async redo() {
+      const entry = read().redoStack[read().redoStack.length - 1];
+      if (!entry) {
+        notify("Nothing to redo.");
+        return;
+      }
+      try {
+        let undoEntry: UndoEntry | undefined;
+        const folders = new Set<string>();
+        if (entry.kind === "rename") {
+          await renamePath(entry.from, nameOf(entry.to));
+          const p = parentPath(entry.to);
+          if (p) {
+            folders.add(p);
+          }
+          undoEntry = { ...entry };
+        } else if (entry.kind === "batch-rename") {
+          const rows = entry.pairs.map((p) => ({ from: p.from, to: p.to, ok: true, message: "Ready" }));
+          await applyRename(rows);
+          for (const p of entry.pairs) {
+            const parent = parentPath(p.to);
+            if (parent) {
+              folders.add(parent);
+            }
+          }
+          undoEntry = { ...entry };
+        } else if (entry.kind === "delete") {
+          const listing = await listRecycleBin();
+          const wantedKeys = new Set(entry.paths.map(pathKey));
+          const matchedIds: string[] = [];
+          for (const item of listing.items) {
+            const key = pathKey(item.originalPath);
+            if (wantedKeys.has(key)) {
+              matchedIds.push(item.id);
+              wantedKeys.delete(key);
+              const parent = parentPath(item.originalPath);
+              if (parent) {
+                folders.add(parent);
+              }
+            }
+          }
+          if (matchedIds.length > 0) {
+            await restoreRecycleItems(matchedIds);
+          }
+          undoEntry = { id: entry.id, timestamp: Date.now(), label: entry.label, kind: "copy", created: entry.paths };
+        } else if (entry.kind === "copy") {
+          await deletePaths(entry.created, false);
+          for (const p of entry.created) {
+            const parent = parentPath(p);
+            if (parent) {
+              folders.add(parent);
+            }
+          }
+          undoEntry = { id: entry.id, timestamp: Date.now(), label: entry.label, kind: "delete", paths: entry.created };
+        } else if (entry.kind === "move") {
+          for (const pair of entry.pairs) {
+            const dstParent = parentPath(pair.to);
+            if (!dstParent) {
+              continue;
+            }
+            await movePaths([pair.from], dstParent, true);
+            folders.add(dstParent);
+            const srcParent = parentPath(pair.from);
+            if (srcParent) {
+              folders.add(srcParent);
+            }
+          }
+          undoEntry = { ...entry };
+        }
+        refreshFolders(Array.from(folders));
+        dispatch({
+          type: "redoApplied",
+          id: entry.id,
+          undoEntry,
+          activity: {
+            id: newId(),
+            timestamp: Date.now(),
+            kind: entry.kind,
+            title: `Redid: ${entry.label}`,
+            detail: Array.from(folders)[0] ?? "",
+            status: "success",
+            folder: Array.from(folders)[0],
+          },
+        });
+        notify(`Redid ${entry.label}`);
+      } catch (error) {
+        fail(error);
+      }
     },
   };
 

@@ -1,4 +1,5 @@
 import {
+  Archive,
   ArrowDown,
   ArrowDownToLine,
   ArrowRightLeft,
@@ -10,12 +11,16 @@ import {
   ClipboardPaste,
   Copy,
   ExternalLink,
+  Eye,
   FilePlus,
+  Filter,
   Flame,
   FolderOpen,
   FolderPlus,
   FolderSearch,
   FolderSymlink,
+  Image as ImageIcon,
+  Inbox,
   Info,
   LayoutGrid,
   List,
@@ -35,10 +40,11 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import type { ContextMenuEntry, ContextMenuMode } from "../../../../types/app";
 import { builtinCommand, expandScript } from "../../lib/context-menu";
+import { IMAGE_EXTENSIONS } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, useExplorer, type ContextMenuState } from "../../lib/explorer-store";
 import { cn } from "../../lib/cn";
-import { isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
+import { isArchiveFile, isArchiveVirtualPath, isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
 import { shellRunProgram, shellRunScript } from "../../lib/shell-client";
 import { focusPane } from "./Pane";
 import { SidebarIconMenu } from "./SidebarIconMenu";
@@ -330,6 +336,19 @@ function buildItems(
       items.push(item("open-tab", "Open in new tab", () => actions.openInNewTab(pane, target), { icon: PanelRight, shortcut: "Ctrl+Enter" }));
       items.push(item("open-other", "Open in other pane", () => actions.openInOtherPane(pane, target), { icon: ArrowRightLeft }));
     }
+    if (single && menu.source === "pane" && !place) {
+      items.push(
+        item(
+          "quick-look",
+          "Quick Look",
+          () => {
+            dispatch({ type: "select", tabId: tab.id, selected: [single], focused: single, anchor: single });
+            dispatch({ type: "quickLook", pane });
+          },
+          { icon: Eye, shortcut: "Space" },
+        ),
+      );
+    }
     if (single && !isDir(single)) {
       items.push(item("open-with", "Open with…", () => void actions.openWith(single), { icon: ExternalLink }));
     }
@@ -354,6 +373,16 @@ function buildItems(
     }
 
     if (menu.source === "pane" && menu.folder) {
+      const hasReal = paths.some((p) => !isArchiveVirtualPath(p));
+      const imagePaths = paths.filter((p) => {
+        if (isDir(p) || isArchiveVirtualPath(p)) {
+          return false;
+        }
+        const dot = p.lastIndexOf(".");
+        return dot >= 0 && IMAGE_EXTENSIONS.has(p.slice(dot + 1).toLowerCase());
+      });
+      const archivePaths = paths.filter((p) => !isDir(p) && isArchiveFile(p));
+
       items.push(separator("clip-sep"));
       items.push(item("cut", "Cut", () => void actions.copyToClipboard(paths, true), { icon: Scissors, shortcut: "Ctrl+X" }));
       items.push(item("copy", "Copy", () => void actions.copyToClipboard(paths, false), { icon: Copy, shortcut: "Ctrl+C" }));
@@ -363,6 +392,46 @@ function buildItems(
       if (multiplePanes) {
         items.push(item("copy-other", "Copy to other pane", () => actions.copyToOtherPane(pane, false, paths), { icon: Copy }));
         items.push(item("move-other", "Move to other pane", () => actions.copyToOtherPane(pane, true, paths), { icon: ArrowRightLeft }));
+      }
+      if (hasReal) {
+        items.push(item("add-to-basket", "Add to Drop Basket", () => dispatch({ type: "basketAdd", paths }), { icon: Inbox }));
+      }
+      if (imagePaths.length > 0) {
+        items.push(separator("img-sep"));
+        items.push(item("image-to-webp", "Convert to WebP", () => void actions.convertImages({ paths: imagePaths, format: "webp" }), { icon: ImageIcon }));
+        items.push(item("image-to-png", "Convert to PNG", () => void actions.convertImages({ paths: imagePaths, format: "png" }), { icon: ImageIcon }));
+        items.push(item("image-to-jpg", "Convert to JPG", () => void actions.convertImages({ paths: imagePaths, format: "jpg", quality: 88 }), { icon: ImageIcon }));
+        items.push(item("image-resize", "Convert / Resize image…", () => actions.openImageConvert(imagePaths, "keep"), { icon: ImageIcon }));
+      }
+      if (archivePaths.length > 0) {
+        items.push(separator("arch-sep"));
+        items.push(
+          item(
+            "extract-smart",
+            "Extract here (smart)",
+            () => {
+              for (const arch of archivePaths) {
+                void actions.extractSmart(pane, arch, false);
+              }
+            },
+            { icon: Archive },
+          ),
+        );
+        items.push(
+          item(
+            "extract-to-folder",
+            "Extract to folder",
+            () => {
+              for (const arch of archivePaths) {
+                void actions.extractSmart(pane, arch, true);
+              }
+            },
+            { icon: Archive },
+          ),
+        );
+      }
+      if (hasReal) {
+        items.push(item("compress-zip", "Compress to ZIP", () => void actions.compressToZip(pane, paths), { icon: Archive }));
       }
       items.push(separator("edit-sep"));
       if (single) {
@@ -449,6 +518,19 @@ function buildItems(
       dispatch({ type: "select", tabId: tab.id, selected: shown.map((entry) => entry.path) });
     }, { icon: SquareMousePointer, shortcut: "Ctrl+A" }),
   );
+  items.push(
+    item("invert-selection", "Invert selection", () => {
+      const data = state.tabs[tab.id];
+      const selectedSet = new Set(data?.selected ?? []);
+      const shown = (data?.listing?.entries ?? []).filter((entry) => (settings.showHidden || !entry.hidden) && (settings.showSystem || !(entry.hidden && entry.system)));
+      const next = shown.filter((entry) => !selectedSet.has(entry.path)).map((entry) => entry.path);
+      dispatch({ type: "select", tabId: tab.id, selected: next, focused: next[0] ?? data?.focused ?? null, anchor: next[0] ?? null });
+    }, { icon: SquareMousePointer, shortcut: "Ctrl+I" }),
+  );
+  items.push(item("select-pattern", "Select by pattern…", () => dispatch({ type: "patternSelect", pane }), { icon: Filter, shortcut: "Ctrl+Shift+A" }));
+  if (!isArchiveVirtualPath(folder)) {
+    items.push(item("toggle-flat-view", "Flat view", () => dispatch({ type: "toggleFlatView", pane }), { checked: tab.flatView === true, shortcut: "Ctrl+B" }));
+  }
   items.push(
     item("view-details", "Details view", () => dispatch({ type: "setView", pane, view: "details" }), {
       icon: List,

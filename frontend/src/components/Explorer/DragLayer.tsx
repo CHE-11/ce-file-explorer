@@ -21,7 +21,9 @@ export function DragLayer() {
         ? "Move to the Recycle Bin"
         : target.kind === "groupOrder"
           ? "Move"
-          : `${session.copy ? "Copy" : "Move"} to ${nameOf(target.path)}`;
+          : target.kind === "basket"
+            ? "Stage in Drop Basket"
+            : `${session.copy ? "Copy" : "Move"} to ${nameOf(target.path)}`;
   return (
     <div
       id="drag-layer"

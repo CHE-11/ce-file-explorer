@@ -1,4 +1,4 @@
-import type { FsEntry, SortState } from "../../../types/explorer";
+import type { FsEntry, GroupBy, SortState } from "../../../types/explorer";
 import { pathKey } from "./paths";
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -261,4 +261,153 @@ export function typeAhead(entries: FsEntry[], focused: string | null, prefix: st
   const start = focused ? entries.findIndex((entry) => entry.path === focused) : -1;
   const ordered = prefix.length > 1 ? [...entries.slice(Math.max(0, start)), ...entries.slice(0, Math.max(0, start))] : [...entries.slice(start + 1), ...entries.slice(0, start + 1)];
   return ordered.find((entry) => entry.name.toLowerCase().startsWith(lower)) ?? null;
+}
+
+export type EntryGroup = {
+  id: string;
+  label: string;
+  entries: FsEntry[];
+};
+
+const DOC_EXTENSIONS = new Set(["pdf", "txt", "md", "markdown", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "rtf", "odt"]);
+const ARCHIVE_EXTS = new Set(["zip", "tar", "tgz", "gz", "7z", "rar", "bz2", "xz"]);
+const CODE_EXTENSIONS = new Set(["ts", "tsx", "js", "jsx", "rs", "py", "go", "java", "c", "cpp", "h", "hpp", "cs", "css", "scss", "html", "json", "yaml", "yml", "toml", "sh", "ps1", "sql"]);
+const EXEC_EXTENSIONS = new Set(["exe", "msi", "bat", "cmd", "ps1", "lnk"]);
+
+function typeBucket(entry: FsEntry): { id: string; label: string; order: number } {
+  if (entry.isDir) {
+    return { id: "folders", label: "Folders", order: 0 };
+  }
+  const ext = entry.extension;
+  if (IMAGE_EXTENSIONS.has(ext)) {
+    return { id: "images", label: "Images", order: 1 };
+  }
+  if (VIDEO_EXTENSIONS.has(ext)) {
+    return { id: "video", label: "Video", order: 2 };
+  }
+  if (AUDIO_EXTENSIONS.has(ext)) {
+    return { id: "audio", label: "Audio", order: 3 };
+  }
+  if (DOC_EXTENSIONS.has(ext)) {
+    return { id: "docs", label: "Documents", order: 4 };
+  }
+  if (ARCHIVE_EXTS.has(ext)) {
+    return { id: "archives", label: "Archives", order: 5 };
+  }
+  if (CODE_EXTENSIONS.has(ext)) {
+    return { id: "code", label: "Code & Config", order: 6 };
+  }
+  if (EXEC_EXTENSIONS.has(ext)) {
+    return { id: "apps", label: "Applications & Scripts", order: 7 };
+  }
+  return { id: "other", label: "Other", order: 8 };
+}
+
+function dateBucket(modifiedSec: number, nowMs: number): { id: string; label: string; order: number } {
+  if (!modifiedSec) {
+    return { id: "unknown", label: "Unknown date", order: 6 };
+  }
+  const now = new Date(nowMs);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfYesterday = startOfToday - 86_400_000;
+  const startOfWeek = startOfToday - 6 * 86_400_000;
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
+  const ms = modifiedSec * 1000;
+  if (ms >= startOfToday) {
+    return { id: "today", label: "Today", order: 0 };
+  }
+  if (ms >= startOfYesterday) {
+    return { id: "yesterday", label: "Yesterday", order: 1 };
+  }
+  if (ms >= startOfWeek) {
+    return { id: "week", label: "Earlier this week", order: 2 };
+  }
+  if (ms >= startOfMonth) {
+    return { id: "month", label: "Earlier this month", order: 3 };
+  }
+  if (ms >= startOfYear) {
+    return { id: "year", label: "Earlier this year", order: 4 };
+  }
+  return { id: "older", label: "Older", order: 5 };
+}
+
+function sizeBucket(entry: FsEntry, sizes: Record<string, number>): { id: string; label: string; order: number } {
+  const bytes = entrySize(entry, sizes);
+  if (entry.isDir && bytes < 0) {
+    return { id: "folders", label: "Folders", order: 0 };
+  }
+  if (bytes === 0) {
+    return { id: "empty", label: "Empty (0 B)", order: 1 };
+  }
+  if (bytes < 10 * 1024) {
+    return { id: "tiny", label: "Tiny (< 10 KB)", order: 2 };
+  }
+  if (bytes < 1024 * 1024) {
+    return { id: "small", label: "Small (< 1 MB)", order: 3 };
+  }
+  if (bytes < 100 * 1024 * 1024) {
+    return { id: "medium", label: "Medium (< 100 MB)", order: 4 };
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    return { id: "large", label: "Large (< 1 GB)", order: 5 };
+  }
+  return { id: "huge", label: "Huge (≥ 1 GB)", order: 6 };
+}
+
+function nameBucket(entry: FsEntry): { id: string; label: string; order: number } {
+  const first = entry.name.trim().charAt(0).toUpperCase();
+  if (first >= "A" && first <= "Z") {
+    return { id: `letter-${first}`, label: first, order: 1 + first.charCodeAt(0) - 65 };
+  }
+  return { id: "symbol", label: "0–9 / #", order: 0 };
+}
+
+export function groupEntries(entries: FsEntry[], groupBy: GroupBy, sizes: Record<string, number>, nowMs = Date.now()): EntryGroup[] {
+  if (groupBy === "none") {
+    return [{ id: "all", label: "", entries }];
+  }
+  const map = new Map<string, { id: string; label: string; order: number; entries: FsEntry[] }>();
+  for (const entry of entries) {
+    const bucket =
+      groupBy === "type"
+        ? typeBucket(entry)
+        : groupBy === "modified"
+          ? dateBucket(entry.modified, nowMs)
+          : groupBy === "size"
+            ? sizeBucket(entry, sizes)
+            : nameBucket(entry);
+    let group = map.get(bucket.id);
+    if (!group) {
+      group = { ...bucket, entries: [] };
+      map.set(bucket.id, group);
+    }
+    group.entries.push(entry);
+  }
+  return Array.from(map.values())
+    .sort((a, b) => a.order - b.order)
+    .map(({ id, label, entries: list }) => ({ id, label, entries: list }));
+}
+
+export function compilePatternMatcher(
+  pattern: string,
+  useRegex: boolean,
+  caseSensitive: boolean,
+): { match: ((name: string) => boolean) | null; error: string | null } {
+  const trimmed = pattern.trim();
+  if (!trimmed) {
+    return { match: null, error: null };
+  }
+  const flags = caseSensitive ? "" : "i";
+  if (useRegex) {
+    try {
+      const re = new RegExp(trimmed, flags);
+      return { match: (name: string) => re.test(name), error: null };
+    } catch (err) {
+      return { match: null, error: err instanceof Error ? err.message : "Invalid regex" };
+    }
+  }
+  const escaped = trimmed.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+  const re = new RegExp(`^${escaped}$`, flags);
+  return { match: (name: string) => re.test(name), error: null };
 }

@@ -1,4 +1,18 @@
 import type { ColumnId } from "./explorer";
+import type { CaseMode, CaseTarget, RenameKind } from "./rename";
+
+export type RenamePreset = {
+  id: string;
+  name: string;
+  kind: RenameKind;
+  text: string;
+  replacement: string;
+  start: number;
+  pad: number;
+  caseMode?: CaseMode;
+  caseTarget?: CaseTarget;
+  caseInsensitive?: boolean;
+};
 
 export type FavoriteItem = {
   id: string;
@@ -69,6 +83,10 @@ export type ExplorerSettings = {
    * Omitted on an older file; the list saved with the session is copied once.
    */
   hiddenColumns?: ColumnId[];
+  /** Saved Batch Rename presets. */
+  renamePresets?: RenamePreset[];
+  /** Use the in-app transfer queue and conflict resolver instead of Windows shell progress. */
+  inAppTransfers?: boolean;
 };
 
 /** Whether this copy opens folders and drives for the current Windows account. */

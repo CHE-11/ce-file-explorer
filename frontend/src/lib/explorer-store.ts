@@ -6,12 +6,16 @@ import type {
   DetailsLayout,
   DirListing,
   ExplorerSession,
+  GroupBy,
+  ImageFormat,
   PaneState,
   PaneTab,
+  RecentFolder,
   SortState,
   TabLocation,
 } from "../../../types/explorer";
-import { isRecycleBinPath, isThisPcPath, nameOf, normalizePath, pathKey } from "./paths";
+import type { ActivityEntry, UndoEntry } from "./operation-history";
+import { isArchiveVirtualPath, isRecycleBinPath, isThisPcPath, nameOf, normalizePath, pathKey } from "./paths";
 import { isExplorerView } from "./views";
 
 export const DEFAULT_SORT: SortState = { key: "name", descending: false };
@@ -123,6 +127,17 @@ export type ExplorerState = {
   notice: Notice | null;
   /** A favorite group, or an item in it, being renamed in the sidebar. */
   sidebarRename: { groupId: string; itemId: string | null } | null;
+  imageConvert: { paths: string[]; initialFormat?: ImageFormat } | null;
+  patternSelect: number | null;
+  quickLook: { pane: number } | null;
+  basket: string[];
+  basketOpen: boolean;
+  commandPaletteOpen: boolean;
+  activityLogOpen: boolean;
+  conflictOpen: boolean;
+  undoStack: UndoEntry[];
+  redoStack: UndoEntry[];
+  activityLog: ActivityEntry[];
   home: string;
 };
 
@@ -171,7 +186,24 @@ export type ExplorerAction =
   | { type: "contextMenuEditor"; open: boolean }
   | { type: "contextMenu"; menu: ContextMenuState | null }
   | { type: "notice"; text: string | null; tone?: Notice["tone"] }
-  | { type: "sidebarRename"; target: { groupId: string; itemId: string | null } | null };
+  | { type: "sidebarRename"; target: { groupId: string; itemId: string | null } | null }
+  | { type: "setGroupBy"; pane: number; groupBy: GroupBy }
+  | { type: "toggleFlatView"; pane: number }
+  | { type: "imageConvert"; request: { paths: string[]; initialFormat?: ImageFormat } | null }
+  | { type: "patternSelect"; pane: number | null }
+  | { type: "quickLook"; pane: number | null }
+  | { type: "basketAdd"; paths: string[] }
+  | { type: "basketRemove"; path: string }
+  | { type: "basketClear" }
+  | { type: "basketOpen"; open: boolean }
+  | { type: "commandPalette"; open: boolean }
+  | { type: "activityLogOpen"; open: boolean }
+  | { type: "conflictOpen"; open: boolean }
+  | { type: "recordOperation"; entry?: UndoEntry; activity?: ActivityEntry }
+  | { type: "undoApplied"; id: string; redoEntry?: UndoEntry; activity?: ActivityEntry }
+  | { type: "redoApplied"; id: string; undoEntry?: UndoEntry; activity?: ActivityEntry }
+  | { type: "logActivity"; activity: ActivityEntry }
+  | { type: "clearActivityLog" };
 
 export function newId() {
   return crypto.randomUUID();
@@ -271,6 +303,11 @@ export function restoreSession(saved: ExplorerSession | null, settings: Explorer
     columnWidths: saved?.columnWidths ?? {},
     hiddenColumns: cleanHiddenColumns(settings.hiddenColumns ?? saved?.hiddenColumns ?? []),
     detailsLayout: repairDetailsLayout(saved?.detailsLayout),
+    recentFolders: Array.isArray(saved?.recentFolders)
+      ? saved.recentFolders
+          .filter((item): item is RecentFolder => !!item && typeof item.path === "string" && item.path.trim().length > 0)
+          .slice(0, 80)
+      : [],
   };
 }
 
@@ -314,6 +351,8 @@ function repairTab(tab: PaneTab): PaneTab {
     history: fixedHistory,
     historyIndex: history.length > 0 ? index : 0,
     query: tab.query,
+    groupBy: tab.groupBy ?? "none",
+    flatView: tab.flatView === true,
   };
 }
 
@@ -379,6 +418,17 @@ export function initialState(session: ExplorerSession, settings: ExplorerSetting
     contextMenu: null,
     notice: null,
     sidebarRename: null,
+    imageConvert: null,
+    patternSelect: null,
+    quickLook: null,
+    basket: [],
+    basketOpen: false,
+    commandPaletteOpen: false,
+    activityLogOpen: false,
+    conflictOpen: false,
+    undoStack: [],
+    redoStack: [],
+    activityLog: [],
     home,
   };
 }
@@ -435,6 +485,22 @@ function sameLocation(left: TabLocation, right: TabLocation) {
   return left.kind === right.kind && pathKey(left.path) === pathKey(right.path);
 }
 
+function recordRecentFolder(recent: RecentFolder[] | undefined, path: string): RecentFolder[] {
+  const clean = normalizePath(path);
+  if (!clean || isArchiveVirtualPath(clean)) {
+    return recent ?? [];
+  }
+  const key = pathKey(clean);
+  const existing = (recent ?? []).find((r) => pathKey(r.path) === key);
+  const rest = (recent ?? []).filter((r) => pathKey(r.path) !== key);
+  const next: RecentFolder = {
+    path: clean,
+    visits: (existing?.visits ?? 0) + 1,
+    lastVisited: Date.now(),
+  };
+  return [next, ...rest].slice(0, 80);
+}
+
 /** Moves the tab to `location` and clears what it showed before. */
 function goTo(state: ExplorerState, paneIndex: number, location: TabLocation, push: boolean, select: string | null, rename: boolean) {
   const pane = state.session.panes[paneIndex];
@@ -446,18 +512,20 @@ function goTo(state: ExplorerState, paneIndex: number, location: TabLocation, pu
   const nextState = updatePane(state, paneIndex, (current) =>
     updateTab(current, tab.id, (each) => {
       if (!push) {
-        return { ...each, kind: next.kind, path: next.path };
+        return { ...each, kind: next.kind, path: next.path, flatView: false };
       }
       const history = each.history.slice(0, each.historyIndex + 1);
       history.push(next);
       const trimmed = history.slice(-HISTORY_LIMIT);
-      return { ...each, kind: next.kind, path: next.path, history: trimmed, historyIndex: trimmed.length - 1 };
+      return { ...each, kind: next.kind, path: next.path, flatView: false, history: trimmed, historyIndex: trimmed.length - 1 };
     }),
   );
   const previous = nextState.tabs[tab.id] ?? emptyTabData();
+  const recentFolders =
+    next.kind === "folder" && next.path ? recordRecentFolder(nextState.session.recentFolders, next.path) : nextState.session.recentFolders;
   return {
     ...nextState,
-    session: { ...nextState.session, activePane: paneIndex },
+    session: { ...nextState.session, activePane: paneIndex, recentFolders },
     tabs: {
       ...nextState.tabs,
       // Keep the current listing up until the new folder arrives, so the view does not blank out.
@@ -620,9 +688,11 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
         tabs.splice(index + 1, 0, tab);
         return { ...current, tabs, activeTabId: action.activate === false ? current.activeTabId : tab.id };
       });
+      const recentFolders =
+        tab.kind === "folder" && tab.path ? recordRecentFolder(withTab.session.recentFolders, tab.path) : withTab.session.recentFolders;
       return {
         ...withTab,
-        session: { ...withTab.session, activePane: action.activate === false ? withTab.session.activePane : action.pane },
+        session: { ...withTab.session, activePane: action.activate === false ? withTab.session.activePane : action.pane, recentFolders },
         tabs: { ...withTab.tabs, [tab.id]: { ...emptyTabData(), pendingSelect: action.select ?? null } },
       };
     }
@@ -889,6 +959,65 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
       };
     case "sidebarRename":
       return { ...state, sidebarRename: action.target };
+    case "setGroupBy":
+      return updatePane(state, action.pane, (pane) => updateTab(pane, pane.activeTabId, (tab) => ({ ...tab, groupBy: action.groupBy })));
+    case "toggleFlatView": {
+      const pane = state.session.panes[action.pane];
+      const currentTab = pane ? activeTab(pane) : null;
+      if (!currentTab || currentTab.kind !== "folder" || isArchiveVirtualPath(currentTab.path)) {
+        return state;
+      }
+      const nextState = updatePane(state, action.pane, (p) => updateTab(p, currentTab.id, (t) => ({ ...t, flatView: !t.flatView })));
+      return updateData(nextState, currentTab.id, (data) => ({ ...data, loading: true, version: data.version + 1 }));
+    }
+    case "imageConvert":
+      return { ...state, imageConvert: action.request };
+    case "patternSelect":
+      return { ...state, patternSelect: action.pane };
+    case "quickLook":
+      return { ...state, quickLook: action.pane === null ? null : { pane: action.pane } };
+    case "basketAdd": {
+      const seen = new Set(state.basket.map(pathKey));
+      const added = action.paths.filter((p) => p && !isArchiveVirtualPath(p) && !seen.has(pathKey(p)));
+      if (added.length === 0) {
+        return { ...state, basketOpen: true };
+      }
+      return { ...state, basket: [...state.basket, ...added], basketOpen: true };
+    }
+    case "basketRemove":
+      return { ...state, basket: state.basket.filter((p) => pathKey(p) !== pathKey(action.path)) };
+    case "basketClear":
+      return { ...state, basket: [] };
+    case "basketOpen":
+      return { ...state, basketOpen: action.open };
+    case "commandPalette":
+      return { ...state, commandPaletteOpen: action.open };
+    case "activityLogOpen":
+      return { ...state, activityLogOpen: action.open };
+    case "conflictOpen":
+      return { ...state, conflictOpen: action.open };
+    case "recordOperation": {
+      const undoStack = action.entry ? [...state.undoStack, action.entry].slice(-50) : state.undoStack;
+      const redoStack = action.entry ? [] : state.redoStack;
+      const activityLog = action.activity ? [action.activity, ...state.activityLog].slice(0, 100) : state.activityLog;
+      return { ...state, undoStack, redoStack, activityLog };
+    }
+    case "undoApplied": {
+      const undoStack = state.undoStack.filter((item) => item.id !== action.id);
+      const redoStack = action.redoEntry ? [...state.redoStack, action.redoEntry].slice(-50) : state.redoStack;
+      const activityLog = action.activity ? [action.activity, ...state.activityLog].slice(0, 100) : state.activityLog;
+      return { ...state, undoStack, redoStack, activityLog };
+    }
+    case "redoApplied": {
+      const redoStack = state.redoStack.filter((item) => item.id !== action.id);
+      const undoStack = action.undoEntry ? [...state.undoStack, action.undoEntry].slice(-50) : state.undoStack;
+      const activityLog = action.activity ? [action.activity, ...state.activityLog].slice(0, 100) : state.activityLog;
+      return { ...state, undoStack, redoStack, activityLog };
+    }
+    case "logActivity":
+      return { ...state, activityLog: [action.activity, ...state.activityLog].slice(0, 100) };
+    case "clearActivityLog":
+      return { ...state, activityLog: [] };
     default:
       return state;
   }

@@ -42,10 +42,19 @@ export function normalizeExplorerSettings(settings: ExplorerSettings): ExplorerS
   const favoriteGroups = normalizeFavoriteIcons(withoutPlacesGroup(settings.favoriteGroups ?? []));
   const contextMenus = normalizeContextMenus(settings.contextMenus, settings.contextMenu);
   const closeTabOnDoubleClick = settings.closeTabOnDoubleClick ?? true;
-  if (favoriteGroups === settings.favoriteGroups && contextMenus === settings.contextMenus && settings.contextMenu === undefined && closeTabOnDoubleClick === settings.closeTabOnDoubleClick) {
+  const inAppTransfers = settings.inAppTransfers ?? true;
+  const renamePresets = Array.isArray(settings.renamePresets) ? settings.renamePresets : [];
+  if (
+    favoriteGroups === settings.favoriteGroups &&
+    contextMenus === settings.contextMenus &&
+    settings.contextMenu === undefined &&
+    closeTabOnDoubleClick === settings.closeTabOnDoubleClick &&
+    inAppTransfers === settings.inAppTransfers &&
+    Array.isArray(settings.renamePresets)
+  ) {
     return settings;
   }
-  const next: ExplorerSettings = { ...settings, favoriteGroups, contextMenus, closeTabOnDoubleClick };
+  const next: ExplorerSettings = { ...settings, favoriteGroups, contextMenus, closeTabOnDoubleClick, inAppTransfers, renamePresets };
   delete next.contextMenu;
   return next;
 }

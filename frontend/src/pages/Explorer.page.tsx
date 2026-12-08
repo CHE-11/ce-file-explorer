@@ -4,23 +4,30 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { AppSettings, ExplorerSettings, LaunchRequest, PreviewPlacement } from "../../../types/app";
 import type { FsEntry } from "../../../types/explorer";
 import { AliasDialog } from "../components/Dialogs/AliasDialog";
+import { CommandPalette } from "../components/Dialogs/CommandPalette";
+import { ConflictDialog } from "../components/Dialogs/ConflictDialog";
 import { ContextMenuDialog } from "../components/Dialogs/ContextMenuEditor/ContextMenuDialog";
 import { DeepSearchDialog } from "../components/Dialogs/DeepSearchDialog";
 import { BatchRenameDialog } from "../components/Dialogs/BatchRenameDialog";
 import { BleachDialog } from "../components/Dialogs/BleachDialog";
 import { ConfirmDialog } from "../components/Dialogs/ConfirmDialog";
+import { ImageConvertDialog } from "../components/Dialogs/ImageConvertDialog";
 import { NewItemDialog, NewItemHotkeys } from "../components/Dialogs/NewItemDialog";
 import { PasteUrlDialog } from "../components/Dialogs/PasteUrlDialog";
+import { PatternSelectDialog } from "../components/Dialogs/PatternSelectDialog";
 import { ShortcutDialog } from "../components/Dialogs/ShortcutDialog";
 import { SettingsDialog } from "../components/Dialogs/Settings/SettingsDialog";
 import { UpdateDialog } from "../components/Dialogs/UpdateDialog";
+import { ActivityLog } from "../components/Explorer/ActivityLog";
 import { ContextMenu } from "../components/Explorer/ContextMenu";
 import { DragLayer } from "../components/Explorer/DragLayer";
+import { DropBasket } from "../components/Explorer/DropBasket";
 import { TransferPopup } from "../components/Explorer/TransferPopup";
 import { NavSidebar } from "../components/Explorer/NavSidebar";
 import { focusPane, requestPaneFind } from "../components/Explorer/Pane";
 import { PaneGroup } from "../components/Explorer/PaneGroup";
 import { PreviewPanel } from "../components/Explorer/PreviewPanel";
+import { QuickLookModal } from "../components/Explorer/QuickLookModal";
 import { Splitter } from "../components/Explorer/Splitter";
 import { Toolbar } from "../components/Toolbar";
 import { appSettings, isMainWindow, loadExplorerSession, onDefaultExplorerOpen, pendingLaunchPaths, saveExplorerSession, saveExplorerSettings, themeCss, windowSession } from "../lib/app-client";
@@ -46,7 +53,7 @@ import {
 import { publishFontFamily } from "../lib/font-family";
 import { expandPath, knownFolders, onFoldersChanged, statPath, watchFolders } from "../lib/fs-client";
 import { messageOf } from "../lib/message";
-import { pathKey } from "../lib/paths";
+import { isArchiveVirtualPath, pathKey } from "../lib/paths";
 import { modifierKeys } from "../lib/shell-client";
 import { useAppUpdate } from "../lib/use-app-update";
 import { publishExplorerZoom, publishSidebarZoom, publishZoom } from "../lib/zoom";
@@ -195,7 +202,7 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
     const folders = new Map<string, string>();
     for (const pane of session.panes) {
       const tab = activeTab(pane);
-      if (tab.kind === "folder" && tab.path) {
+      if (tab.kind === "folder" && tab.path && !isArchiveVirtualPath(tab.path)) {
         folders.set(pathKey(tab.path), tab.path);
       }
     }
@@ -368,8 +375,15 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
       <ExplorerEffects />
       <ContextMenu />
       <DragLayer />
+      <DropBasket />
+      <ActivityLog />
       <TransferPopup />
+      <QuickLookModal />
       <ConfirmDialog />
+      <ConflictDialog />
+      <ImageConvertDialog />
+      <PatternSelectDialog />
+      <CommandPalette />
       <PasteUrlDialog />
       <NewItemHotkeys />
       <NewItemDialog />
@@ -403,11 +417,27 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
 type StateRef = { current: ExplorerState };
 
 function dialogOpen(state: ExplorerState) {
-  return state.settingsOpen || state.deepSearchOpen || state.contextMenuEditor || state.confirm !== null || state.batchRename !== null || state.bleach !== null || state.alias !== null || state.pasteUrl !== null || state.newItem !== null || state.shortcut !== null;
+  return (
+    state.settingsOpen ||
+    state.deepSearchOpen ||
+    state.contextMenuEditor ||
+    state.commandPaletteOpen ||
+    state.quickLook !== null ||
+    state.patternSelect !== null ||
+    state.imageConvert !== null ||
+    state.conflictOpen ||
+    state.confirm !== null ||
+    state.batchRename !== null ||
+    state.bleach !== null ||
+    state.alias !== null ||
+    state.pasteUrl !== null ||
+    state.newItem !== null ||
+    state.shortcut !== null
+  );
 }
 
 /** Shortcuts that work anywhere in the window, not only in a file list. */
-function useGlobalShortcuts(stateRef: StateRef, dispatch: (action: ExplorerAction) => void) {
+function useGlobalShortcuts(stateRef: StateRef, dispatch: (action: ExplorerAction) => void, actions: ExplorerActions) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const state = stateRef.current;
@@ -436,7 +466,22 @@ function useGlobalShortcuts(stateRef: StateRef, dispatch: (action: ExplorerActio
       if (!ctrl || event.altKey) {
         return;
       }
-      if (key === "h" && !event.shiftKey) {
+      if ((key === "k" || key === "p") && !event.shiftKey) {
+        event.preventDefault();
+        dispatch({ type: "commandPalette", open: true });
+      } else if (key === "b" && event.shiftKey) {
+        event.preventDefault();
+        dispatch({ type: "basketOpen", open: !state.basketOpen });
+      } else if (key === "h" && event.shiftKey) {
+        event.preventDefault();
+        dispatch({ type: "activityLogOpen", open: !state.activityLogOpen });
+      } else if (!isTyping(event.target) && key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        void actions.undo();
+      } else if (!isTyping(event.target) && (key === "y" || (key === "z" && event.shiftKey))) {
+        event.preventDefault();
+        void actions.redo();
+      } else if (key === "h" && !event.shiftKey) {
         event.preventDefault();
         toggle("showHidden");
       } else if (key === ",") {
@@ -470,7 +515,7 @@ function useGlobalShortcuts(stateRef: StateRef, dispatch: (action: ExplorerActio
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [stateRef, dispatch]);
+  }, [stateRef, dispatch, actions]);
 }
 
 /**
@@ -599,9 +644,9 @@ function ExplorerEffects() {
   const actions = useExplorerActions();
   const stateRef = useRef(state);
   stateRef.current = state;
-  useGlobalShortcuts(stateRef, dispatch);
+  useGlobalShortcuts(stateRef, dispatch, actions);
   useMouseHistory(stateRef, dispatch);
-  useExternalDrops(stateRef, actions);
+  useExternalDrops(stateRef, actions, dispatch);
 
   useEffect(() => {
     const timer = window.setTimeout(() => focusPane(stateRef.current.session.activePane), 50);
@@ -619,8 +664,8 @@ function ExplorerEffects() {
   return null;
 }
 
-/** Files dragged in from other apps land in the folder, favorite group, or Recycle Bin under the cursor. */
-function useExternalDrops(stateRef: StateRef, actions: ExplorerActions) {
+/** Files dragged in from other apps land in the folder, favorite group, basket, or Recycle Bin under the cursor. */
+function useExternalDrops(stateRef: StateRef, actions: ExplorerActions, dispatch: (action: ExplorerAction) => void) {
   useEffect(() => {
     let paths: string[] = [];
     let stop: (() => void) | undefined;
@@ -659,6 +704,10 @@ function useExternalDrops(stateRef: StateRef, actions: ExplorerActions) {
           return;
         }
         void (async () => {
+          if (target.kind === "basket") {
+            dispatch({ type: "basketAdd", paths: dropped });
+            return;
+          }
           if (target.kind === "recycle") {
             actions.remove(dropped, false);
             return;
@@ -694,5 +743,5 @@ function useExternalDrops(stateRef: StateRef, actions: ExplorerActions) {
       stop?.();
       highlightTarget(null);
     };
-  }, [stateRef, actions]);
+  }, [stateRef, actions, dispatch]);
 }

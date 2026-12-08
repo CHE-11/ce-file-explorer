@@ -1,16 +1,17 @@
-import { ArrowLeft, ArrowRight, ArrowUp, Loader2, RotateCw, Search, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, ArrowUp, FolderTree, Loader2, RotateCw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { FsEntry } from "../../../../types/explorer";
+import { listArchive } from "../../lib/archive-client";
 import { cn } from "../../lib/cn";
 import { beginPointerDrag, type DropRequest } from "../../lib/drag";
 import { clickSelection, marqueeSelection, moveSelection, typeAhead, visibleEntries, type FocusMove, type SelectionState } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { PREVIEW_HEIGHT, activeTab, emptyTabData, previewBelow, tabLabel, useExplorer } from "../../lib/explorer-store";
 import { formatBytes, plural } from "../../lib/format";
-import { listDir } from "../../lib/fs-client";
+import { listDir, listDirFlat } from "../../lib/fs-client";
 import { iconKey } from "../../lib/icons";
 import { messageOf } from "../../lib/message";
-import { parentPath, pathKey } from "../../lib/paths";
+import { isArchiveVirtualPath, parentPath, pathKey, splitArchivePath } from "../../lib/paths";
 import { storageMeasure } from "../../lib/storage-client";
 import { DeepSearch } from "../Modules/DeepSearch/DeepSearch";
 import { RecycleBin } from "../Modules/RecycleBin/RecycleBin";
@@ -148,14 +149,17 @@ export function Pane({ index }: { index: number }) {
   };
 
   const loadKey = tab.kind === "folder" ? pathKey(tab.path) : "";
+  const isFlat = tab.flatView === true && !isArchiveVirtualPath(tab.path);
   useEffect(() => {
     if (tab.kind !== "folder" || !tab.path) {
       return;
     }
     let live = true;
     const path = tab.path;
+    const virtual = splitArchivePath(path);
     dispatch({ type: "loading", tabId: tab.id });
-    void listDir(path)
+    const loader = virtual ? listArchive(virtual.archive, virtual.inner) : isFlat ? listDirFlat(path) : listDir(path);
+    void loader
       .then((listing) => {
         if (live) {
           dispatch({ type: "loaded", tabId: tab.id, listing });
@@ -170,11 +174,11 @@ export function Pane({ index }: { index: number }) {
       live = false;
     };
     // Keyed on loadKey rather than tab.path: the listing may fix the path's case, and that must not reload.
-  }, [tab.id, tab.kind, loadKey, data.version, dispatch]);
+  }, [tab.id, tab.kind, loadKey, isFlat, data.version, dispatch]);
 
   const listing = data.listing;
   useEffect(() => {
-    if (!settings.folderSizes || !listing) {
+    if (!settings.folderSizes || !listing || isArchiveVirtualPath(tab.path)) {
       return;
     }
     const missing = listing.entries.filter((entry) => entry.isDir && data.sizes[pathKey(entry.path)] === undefined).map((entry) => entry.path);
@@ -233,6 +237,10 @@ export function Pane({ index }: { index: number }) {
   const selectedEntries = () => data.selected.map((path) => byPath.get(path)).filter((entry): entry is FsEntry => !!entry);
 
   const onDrop = (request: DropRequest) => {
+    if (request.target.kind === "basket") {
+      dispatch({ type: "basketAdd", paths: request.paths });
+      return;
+    }
     if (request.target.kind === "favorites") {
       actions.addFavorites(request.paths, request.target.groupId, request.target.index);
       return;
@@ -416,14 +424,39 @@ export function Pane({ index }: { index: number }) {
           setSelection({ selected: [], focused: data.focused, anchor: null });
         }
         return;
+      case " ":
+        if (!ctrl && !event.altKey && !event.shiftKey && Date.now() - typed.current.at > TYPE_AHEAD_MS) {
+          event.preventDefault();
+          dispatch({ type: "quickLook", pane: index });
+          return;
+        }
+        break;
+      case "*":
+        if (!ctrl && !event.altKey) {
+          event.preventDefault();
+          dispatch({ type: "patternSelect", pane: index });
+          return;
+        }
+        break;
       default:
         break;
     }
     if (ctrl) {
       const lower = key.toLowerCase();
-      if (lower === "a" && !event.shiftKey) {
+      if (lower === "a" && event.shiftKey) {
+        event.preventDefault();
+        dispatch({ type: "patternSelect", pane: index });
+      } else if (lower === "a" && !event.shiftKey) {
         event.preventDefault();
         setSelection({ selected: entries.map((entry) => entry.path), focused: data.focused, anchor: data.anchor });
+      } else if (lower === "i" && !event.shiftKey) {
+        event.preventDefault();
+        const selectedNow = new Set(data.selected);
+        const inverted = entries.filter((entry) => !selectedNow.has(entry.path)).map((entry) => entry.path);
+        setSelection({ selected: inverted, focused: inverted[0] ?? data.focused, anchor: inverted[0] ?? null });
+      } else if (lower === "b" && !event.shiftKey) {
+        event.preventDefault();
+        dispatch({ type: "toggleFlatView", pane: index });
       } else if (lower === "c" && event.shiftKey) {
         event.preventDefault();
         const paths = selectedPaths.length > 0 ? selectedPaths : tab.kind === "folder" ? [tab.path] : [];
@@ -536,7 +569,7 @@ export function Pane({ index }: { index: number }) {
     measuring,
     active,
     showExtensions: settings.showExtensions,
-    dropFolder: tab.kind === "folder" ? tab.path : null,
+    dropFolder: tab.kind === "folder" && !isArchiveVirtualPath(tab.path) ? tab.path : null,
     emptyText,
     viewRef,
     onKeyDown,
@@ -645,8 +678,24 @@ export function Pane({ index }: { index: number }) {
         />
         {tab.kind === "folder" ? (
           <>
-            <NewMenu id={`${idPrefix}-new`} pane={index} />
-            <SortMenu id={`${idPrefix}-sort`} sort={tab.sort} onSort={(sort) => dispatch({ type: "setSort", pane: index, sort })} />
+            {!isArchiveVirtualPath(tab.path) ? <NewMenu id={`${idPrefix}-new`} pane={index} /> : null}
+            {!isArchiveVirtualPath(tab.path) ? (
+              <ToolButton
+                id={`${idPrefix}-flat`}
+                title="Flat view (Ctrl+B)"
+                pressed={tab.flatView === true}
+                onClick={() => dispatch({ type: "toggleFlatView", pane: index })}
+              >
+                <FolderTree id={`${idPrefix}-flat-icon`} className="size-4" aria-hidden="true" />
+              </ToolButton>
+            ) : null}
+            <SortMenu
+              id={`${idPrefix}-sort`}
+              sort={tab.sort}
+              groupBy={tab.groupBy ?? "none"}
+              onSort={(sort) => dispatch({ type: "setSort", pane: index, sort })}
+              onGroupBy={(groupBy) => dispatch({ type: "setGroupBy", pane: index, groupBy })}
+            />
             <ViewMenu
               id={`${idPrefix}-view`}
               view={tab.view}
@@ -694,6 +743,43 @@ export function Pane({ index }: { index: number }) {
           </button>
         </div>
       ) : null}
+      {tab.kind === "folder" && tab.flatView && !isArchiveVirtualPath(tab.path) ? (
+        <div id={`${idPrefix}-flat-bar`} className="flex h-7 shrink-0 items-center gap-2 border-b border-zinc-800 bg-sky-950/30 px-2.5 text-xs text-sky-200">
+          <FolderTree id={`${idPrefix}-flat-bar-icon`} className="size-3.5 text-sky-400" aria-hidden="true" />
+          <span id={`${idPrefix}-flat-bar-text`} className="flex-1 truncate">
+            Flat view — showing nested files from subfolders
+          </span>
+          <button
+            id={`${idPrefix}-flat-bar-exit`}
+            type="button"
+            onClick={() => dispatch({ type: "toggleFlatView", pane: index })}
+            className="rounded px-1.5 py-0.5 text-[11px] text-sky-300 hover:bg-zinc-800"
+          >
+            Exit
+          </button>
+        </div>
+      ) : null}
+      {tab.kind === "folder" && isArchiveVirtualPath(tab.path) ? (
+        <div id={`${idPrefix}-archive-bar`} className="flex h-7 shrink-0 items-center gap-2 border-b border-zinc-800 bg-amber-950/25 px-2.5 text-xs text-amber-200">
+          <Archive id={`${idPrefix}-archive-bar-icon`} className="size-3.5 text-amber-300" aria-hidden="true" />
+          <span id={`${idPrefix}-archive-bar-text`} className="flex-1 truncate">
+            Browsing archive — drag files out to extract, or double-click to preview/open
+          </span>
+          <button
+            id={`${idPrefix}-archive-bar-extract`}
+            type="button"
+            onClick={() => {
+              const split = splitArchivePath(tab.path);
+              if (split) {
+                void actions.extractSmart(index, split.archive, false);
+              }
+            }}
+            className="rounded border border-amber-500/40 px-2 py-0.5 text-[11px] text-amber-200 hover:bg-amber-500/20"
+          >
+            Extract here (smart)
+          </button>
+        </div>
+      ) : null}
       <div id={`${idPrefix}-content`} className="relative flex min-h-0 flex-1 flex-col">
         {data.loading ? <div id={`${idPrefix}-loading`} className="absolute inset-x-0 top-0 z-20 h-0.5 animate-pulse bg-sky-500" /> : null}
         {tab.kind === "folder" ? (
@@ -727,7 +813,9 @@ export function Pane({ index }: { index: number }) {
             <FileList
               {...viewProps}
               sort={tab.sort}
+              groupBy={tab.groupBy ?? "none"}
               onSort={(sort) => dispatch({ type: "setSort", pane: index, sort })}
+              onSelectGroup={(paths) => setSelection({ selected: paths, focused: paths[0] ?? null, anchor: paths[0] ?? null })}
               widths={state.session.columnWidths}
               hiddenColumns={state.session.hiddenColumns}
               layout={state.session.detailsLayout}

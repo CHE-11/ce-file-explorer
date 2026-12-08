@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Columns2, Columns3, Eye, EyeOff, Files, FolderOpen, FolderSearch, FolderUp, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
+import { AppWindow, Columns2, Columns3, Command, Eye, EyeOff, Files, FolderOpen, FolderSearch, FolderUp, History, Inbox, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
 import { useEffect, useState, type MouseEvent } from "react";
 import type { PreviewPlacement } from "../../../types/app";
 import { openExplorerWindow } from "../lib/app-client";
@@ -100,6 +100,9 @@ export function Toolbar({ paneCount, previewVisible, previewPlacement, showHidde
           <Button id="toolbar-deep-search" variant="ghost" size="sm" title="Deep Search (Ctrl+Shift+F)" onClick={() => dispatch({ type: "deepSearch", open: true })} className="pointer-events-auto">
             <FolderSearch id="toolbar-deep-search-icon" className="size-4" aria-hidden="true" />
           </Button>
+          <Button id="toolbar-command-palette" variant="ghost" size="sm" title="Command Palette (Ctrl+K)" onClick={() => dispatch({ type: "commandPalette", open: true })} className="pointer-events-auto">
+            <Command id="toolbar-command-palette-icon" className="size-4" aria-hidden="true" />
+          </Button>
         </div>
       </div>
 
@@ -164,6 +167,33 @@ export function Toolbar({ paneCount, previewVisible, previewPlacement, showHidde
           </Button>
           <Button id="toolbar-templates" variant="ghost" size="sm" title="File templates" onClick={() => void actions.openTemplates(state.session.activePane)}>
             <Files id="toolbar-templates-icon" className="size-4" aria-hidden="true" />
+          </Button>
+          <Button
+            id="toolbar-basket"
+            variant="ghost"
+            size="sm"
+            title="Drop Basket (Ctrl+Shift+B)"
+            aria-pressed={state.basketOpen}
+            onClick={() => dispatch({ type: "basketOpen", open: !state.basketOpen })}
+            className={cn("relative", state.basketOpen && "text-sky-300")}
+          >
+            <Inbox id="toolbar-basket-icon" className="size-4" aria-hidden="true" />
+            {state.basket.length > 0 ? (
+              <span id="toolbar-basket-badge" className="ml-1 rounded-full bg-sky-500/20 px-1 text-[10px] font-semibold text-sky-300 tabular-nums">
+                {state.basket.length}
+              </span>
+            ) : null}
+          </Button>
+          <Button
+            id="toolbar-activity"
+            variant="ghost"
+            size="sm"
+            title="Activity & Undo History (Ctrl+Shift+H)"
+            aria-pressed={state.activityLogOpen}
+            onClick={() => dispatch({ type: "activityLogOpen", open: !state.activityLogOpen })}
+            className={state.activityLogOpen ? "text-sky-300" : undefined}
+          >
+            <History id="toolbar-activity-icon" className="size-4" aria-hidden="true" />
           </Button>
         </div>
         <div id="toolbar-preview-group" className="toolbar-action-group flex items-center gap-px px-1">

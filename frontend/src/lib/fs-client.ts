@@ -7,14 +7,21 @@ import type {
   FileDetails,
   FsEntry,
   IconResult,
+  ImageTransformRequest,
+  ImageTransformResult,
   KnownFolder,
   OpResult,
   TextPreview,
+  TransferConflict,
   TransferProgress,
 } from "../../../types/explorer";
 
 export function listDir(path: string) {
   return invoke<DirListing>("fs_list_dir", { path });
+}
+
+export function listDirFlat(path: string, maxEntries?: number) {
+  return invoke<DirListing>("fs_list_dir_flat", { path, maxEntries });
 }
 
 export function statPath(path: string) {
@@ -33,20 +40,44 @@ export function pathsExist(paths: string[]) {
   return invoke<boolean[]>("fs_exists", { paths });
 }
 
-export function copyPaths(paths: string[], dest: string) {
-  return invoke<OpResult>("fs_copy", { paths, dest });
+export function copyPaths(paths: string[], dest: string, inApp = true) {
+  return invoke<OpResult>("fs_copy", { paths, dest, inApp });
 }
 
-export function movePaths(paths: string[], dest: string) {
-  return invoke<OpResult>("fs_move", { paths, dest });
+export function movePaths(paths: string[], dest: string, inApp = true) {
+  return invoke<OpResult>("fs_move", { paths, dest, inApp });
 }
 
 export function cancelTransfer() {
   return invoke<void>("fs_transfer_cancel");
 }
 
+export function pauseTransfer(id: number) {
+  return invoke<void>("fs_transfer_pause", { id });
+}
+
+export function resumeTransfer(id: number) {
+  return invoke<void>("fs_transfer_resume", { id });
+}
+
+export function cancelTransferJob(id: number) {
+  return invoke<void>("fs_transfer_cancel_job", { id });
+}
+
+export function setTransferParallel(parallel: boolean) {
+  return invoke<void>("fs_transfer_set_parallel", { parallel });
+}
+
+export function resolveTransferConflict(jobId: number, resolution: string, applyAll: boolean) {
+  return invoke<void>("fs_transfer_resolve_conflict", { jobId, resolution, applyAll });
+}
+
 export function onTransferProgress(handler: (progress: TransferProgress) => void) {
   return listen<TransferProgress>("transfer-progress", (event) => handler(event.payload));
+}
+
+export function onTransferConflict(handler: (conflict: TransferConflict) => void) {
+  return listen<TransferConflict>("transfer-conflict", (event) => handler(event.payload));
 }
 
 export function renamePath(path: string, name: string) {
@@ -112,6 +143,10 @@ export function readText(path: string, maxBytes?: number) {
 
 export function fileDetails(path: string) {
   return invoke<FileDetails>("fs_file_details", { path });
+}
+
+export function transformImages(request: ImageTransformRequest) {
+  return invoke<ImageTransformResult>("fs_image_transform", { request });
 }
 
 export function setClipboardFiles(paths: string[], cut: boolean) {

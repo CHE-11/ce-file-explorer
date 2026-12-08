@@ -1,9 +1,9 @@
-import { ChevronRight, Monitor, Pencil } from "lucide-react";
+import { Archive, ChevronRight, Monitor, Pencil } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import type { TabKind } from "../../../../types/explorer";
 import { beginPointerDrag, type DropRequest } from "../../lib/drag";
 import { iconKey } from "../../lib/icons";
-import { parentPath, pathSegments } from "../../lib/paths";
+import { joinArchivePath, parentPath, pathSegments, splitArchivePath } from "../../lib/paths";
 
 type BreadcrumbProps = {
   id: string;
@@ -77,7 +77,15 @@ export function Breadcrumb({ id, kind, path, label, editing, onEditingChange, on
     );
   }
 
-  const segments = kind === "folder" ? pathSegments(path) : [];
+  const archiveSplit = kind === "folder" ? splitArchivePath(path) : null;
+  const segments = kind === "folder" ? pathSegments(archiveSplit ? archiveSplit.archive : path) : [];
+  const innerParts = archiveSplit?.inner ? archiveSplit.inner.split("/").filter(Boolean) : [];
+  const innerSegments = archiveSplit
+    ? innerParts.map((part, idx) => ({
+        label: part,
+        path: joinArchivePath(archiveSplit.archive, innerParts.slice(0, idx + 1).join("/")),
+      }))
+    : [];
 
   return (
     <div id={id} title="Click to type a path (Ctrl+L)" className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-zinc-800 bg-zinc-950">
@@ -115,25 +123,52 @@ export function Breadcrumb({ id, kind, path, label, editing, onEditingChange, on
           </span>
         </>
       ) : null}
-      {segments.map((segment, index) => (
-        <span id={`${id}-part-${index}`} key={segment.path} className="flex shrink-0 items-center">
-          <ChevronRight id={`${id}-sep-${index}`} className="size-3 shrink-0 text-zinc-600" aria-hidden="true" />
+      {segments.map((segment, index) => {
+        const isArchiveRoot = archiveSplit !== null && index === segments.length - 1;
+        const navPath = isArchiveRoot ? joinArchivePath(archiveSplit.archive, "") : segment.path;
+        return (
+          <span id={`${id}-part-${index}`} key={segment.path} className="flex shrink-0 items-center">
+            <ChevronRight id={`${id}-sep-${index}`} className="size-3 shrink-0 text-zinc-600" aria-hidden="true" />
+            <button
+              id={`${id}-segment-${index}`}
+              type="button"
+              title={isArchiveRoot ? `${segment.path} (Archive)` : `${segment.path}\nDrag to move or copy this folder`}
+              data-drop-path={isArchiveRoot ? undefined : segment.path}
+              onPointerDown={(event) => {
+                if (!isArchiveRoot) {
+                  dragFolder(event, segment.path);
+                }
+              }}
+              onClick={() => onNavigate(navPath)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onSegmentMenu(event, segment.path);
+              }}
+              className={
+                index === segments.length - 1 && innerSegments.length === 0
+                  ? "flex h-5 items-center gap-1 rounded px-1 text-zinc-100 hover:bg-zinc-800"
+                  : "flex h-5 cursor-grab items-center gap-1 rounded px-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 active:cursor-grabbing"
+              }
+            >
+              {isArchiveRoot ? <Archive id={`${id}-archive-icon`} className="size-3 text-amber-300" aria-hidden="true" /> : null}
+              {segment.label}
+            </button>
+          </span>
+        );
+      })}
+      {innerSegments.map((segment, index) => (
+        <span id={`${id}-inner-part-${index}`} key={segment.path} className="flex shrink-0 items-center">
+          <ChevronRight id={`${id}-inner-sep-${index}`} className="size-3 shrink-0 text-zinc-600" aria-hidden="true" />
           <button
-            id={`${id}-segment-${index}`}
+            id={`${id}-inner-segment-${index}`}
             type="button"
-            title={`${segment.path}\nDrag to move or copy this folder`}
-            data-drop-path={segment.path}
-            onPointerDown={(event) => dragFolder(event, segment.path)}
+            title={segment.path}
             onClick={() => onNavigate(segment.path)}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onSegmentMenu(event, segment.path);
-            }}
             className={
-              index === segments.length - 1
-                ? "h-5 cursor-grab rounded px-1 text-zinc-100 hover:bg-zinc-800 active:cursor-grabbing"
-                : "h-5 cursor-grab rounded px-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 active:cursor-grabbing"
+              index === innerSegments.length - 1
+                ? "h-5 rounded px-1 text-sky-300 hover:bg-zinc-800"
+                : "h-5 rounded px-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
             }
           >
             {segment.label}

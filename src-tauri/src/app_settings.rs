@@ -225,6 +225,42 @@ fn drop_places_group(groups: &mut Vec<FavoriteGroup>) {
     });
 }
 
+/// A saved Batch Rename preset.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RenamePreset {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub text: String,
+    pub replacement: String,
+    pub start: u32,
+    pub pad: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub case_mode: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub case_target: String,
+    #[serde(default)]
+    pub case_insensitive: bool,
+}
+
+impl Default for RenamePreset {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            kind: "prefix".into(),
+            text: String::new(),
+            replacement: String::new(),
+            start: 1,
+            pad: 2,
+            case_mode: String::new(),
+            case_target: String::new(),
+            case_insensitive: false,
+        }
+    }
+}
+
 /// The `explorer` section of the settings file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -259,6 +295,12 @@ pub struct ExplorerFile {
     /// Columns hidden in the details list. Missing on an older file; the session's list is copied once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_columns: Option<Vec<String>>,
+    /// Saved Batch Rename presets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rename_presets: Vec<RenamePreset>,
+    /// Use the in-app transfer queue and conflict resolver.
+    #[serde(default = "default_in_app_transfers")]
+    pub in_app_transfers: bool,
 }
 
 /// Right-click menus keyed by what was right-clicked.
@@ -277,13 +319,22 @@ const MAX_CONTEXT_MENU_ROWS: usize = 80;
 /// Built-in commands each menu can show. Mirrors `BUILTIN_COMMANDS` in `frontend/src/lib/context-menu.ts`.
 const FILE_BUILTINS: &[&str] = &[
     "open",
+    "quick-look",
     "open-with",
     "cut",
     "copy",
     "copy-other",
     "move-other",
+    "add-to-basket",
     "rename",
     "batch-rename",
+    "image-to-webp",
+    "image-to-png",
+    "image-to-jpg",
+    "image-resize",
+    "extract-smart",
+    "extract-to-folder",
+    "compress-zip",
     "delete",
     "delete-permanent",
     "bleach",
@@ -295,6 +346,7 @@ const FILE_BUILTINS: &[&str] = &[
 ];
 const FOLDER_BUILTINS: &[&str] = &[
     "open",
+    "quick-look",
     "open-tab",
     "open-other",
     "cut",
@@ -302,8 +354,10 @@ const FOLDER_BUILTINS: &[&str] = &[
     "paste-into",
     "copy-other",
     "move-other",
+    "add-to-basket",
     "rename",
     "batch-rename",
+    "compress-zip",
     "delete",
     "delete-permanent",
     "bleach",
@@ -322,7 +376,15 @@ const MULTIPLE_BUILTINS: &[&str] = &[
     "copy",
     "copy-other",
     "move-other",
+    "add-to-basket",
     "batch-rename",
+    "image-to-webp",
+    "image-to-png",
+    "image-to-jpg",
+    "image-resize",
+    "extract-smart",
+    "extract-to-folder",
+    "compress-zip",
     "delete",
     "delete-permanent",
     "bleach",
@@ -337,6 +399,9 @@ const BACKGROUND_BUILTINS: &[&str] = &[
     "paste",
     "refresh",
     "select-all",
+    "invert-selection",
+    "select-pattern",
+    "toggle-flat-view",
     "view-details",
     "view-grid",
     "toggle-hidden",
@@ -467,6 +532,10 @@ fn default_close_tab_on_double_click() -> bool {
     true
 }
 
+fn default_in_app_transfers() -> bool {
+    true
+}
+
 impl Default for ExplorerFile {
     fn default() -> Self {
         Self {
@@ -486,6 +555,8 @@ impl Default for ExplorerFile {
             context_menu: Vec::new(),
             context_menus: ContextMenus::default(),
             hidden_columns: None,
+            rename_presets: Vec::new(),
+            in_app_transfers: true,
         }
     }
 }
@@ -576,6 +647,17 @@ impl ExplorerFile {
             normalize_context_rows(rows);
         }
         self.hidden_columns = normalize_hidden_columns(self.hidden_columns.take());
+        self.rename_presets.truncate(50);
+        for preset in &mut self.rename_presets {
+            preset.id = preset.id.trim().to_string();
+            preset.name = preset.name.trim().to_string();
+            preset.kind = preset.kind.trim().to_string();
+            if preset.pad == 0 {
+                preset.pad = 2;
+            }
+        }
+        self.rename_presets
+            .retain(|preset| !preset.id.is_empty() && !preset.name.is_empty());
     }
 }
 

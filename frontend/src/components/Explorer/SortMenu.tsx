@@ -1,6 +1,6 @@
 import { ArrowUpDown, Check, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { SortKey, SortState } from "../../../../types/explorer";
+import type { GroupBy, SortKey, SortState } from "../../../../types/explorer";
 import { cn } from "../../lib/cn";
 
 type SortChoice = { id: string; label: string; sort: SortState };
@@ -33,10 +33,30 @@ const KEY_LABELS: Record<SortKey, string> = {
   attributes: "Attributes",
 };
 
-/** The sort picker beside the view picker. Each choice sets the key and the direction together. */
-export function SortMenu({ id, sort, onSort }: { id: string; sort: SortState; onSort: (sort: SortState) => void }) {
+const GROUP_CHOICES: { id: GroupBy; label: string }[] = [
+  { id: "none", label: "None" },
+  { id: "type", label: "Type" },
+  { id: "modified", label: "Date modified" },
+  { id: "size", label: "Size" },
+  { id: "name", label: "Name (A–Z)" },
+];
+
+/** The sort & group picker beside the view picker. Each choice sets the key and the direction together. */
+export function SortMenu({
+  id,
+  sort,
+  groupBy = "none",
+  onSort,
+  onGroupBy,
+}: {
+  id: string;
+  sort: SortState;
+  groupBy?: GroupBy;
+  onSort: (sort: SortState) => void;
+  onGroupBy?: (groupBy: GroupBy) => void;
+}) {
   const [open, setOpen] = useState(false);
-  const title = `Sort: ${KEY_LABELS[sort.key] ?? "Name"} (${sort.descending ? "descending" : "ascending"})`;
+  const title = `Sort: ${KEY_LABELS[sort.key] ?? "Name"} (${sort.descending ? "descending" : "ascending"})${groupBy !== "none" ? ` · Grouped by ${groupBy}` : ""}`;
 
   useEffect(() => {
     if (!open) {
@@ -109,6 +129,36 @@ export function SortMenu({ id, sort, onSort }: { id: string; sort: SortState; on
               })}
             </div>
           ))}
+          {onGroupBy ? (
+            <div id={`${id}-group-by-section`} role="group">
+              <div id={`${id}-sep-group`} role="separator" className="my-1 h-px bg-zinc-800" />
+              <p id={`${id}-group-by-heading`} className="px-3 py-1 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
+                Group by
+              </p>
+              {GROUP_CHOICES.map((choice) => {
+                const selected = groupBy === choice.id;
+                return (
+                  <button
+                    id={`${id}-group-${choice.id}`}
+                    key={choice.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selected}
+                    onClick={() => {
+                      setOpen(false);
+                      onGroupBy(choice.id);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-zinc-100 hover:bg-zinc-800"
+                  >
+                    <span id={`${id}-group-${choice.id}-label`} className="flex-1">
+                      {choice.label}
+                    </span>
+                    {selected ? <Check id={`${id}-group-${choice.id}-check`} className="size-3.5 text-sky-400" aria-hidden="true" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

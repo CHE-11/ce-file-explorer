@@ -12,6 +12,13 @@ pub enum Transfer {
     Move,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedPair {
+    pub from: String,
+    pub to: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpResult {
@@ -19,6 +26,9 @@ pub struct OpResult {
     pub created: Vec<String>,
     /// True when the user cancelled part of the operation.
     pub aborted: bool,
+    /// Exact source -> destination pairs for moves (used for accurate Undo).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_pairs: Vec<MovedPair>,
 }
 
 fn name_of(path: &str) -> &str {
@@ -333,7 +343,7 @@ pub fn create_shortcut(_parent: &str, _name: &str, _target: &str) -> Result<Stri
 }
 
 /// Rejects moving a folder into itself and moving items onto their own folder.
-fn plan(sources: &[String], dest: &str, kind: Transfer) -> Result<Vec<String>, String> {
+pub(crate) fn plan(sources: &[String], dest: &str, kind: Transfer) -> Result<Vec<String>, String> {
     let dest = normalize_path(dest);
     let mut wanted = Vec::new();
     for source in sources {

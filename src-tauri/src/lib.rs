@@ -86,6 +86,171 @@ fn window_title() -> &'static str {
     }
 }
 
+const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
+
+fn apply_window_icon(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(icon) = dev_icon() {
+        window.set_icon(tauri::image::Image::new(&icon.rgba, icon.width, icon.height))?;
+        paint_taskbar_icon(window, icon.handle);
+        return Ok(());
+    }
+    window.set_icon(tauri::image::Image::from_bytes(APP_ICON_PNG)?)
+}
+
+/// Yellow ring baked into the dev icon. The handle stays alive for the process:
+/// Windows does not copy the icon it shows on the taskbar.
+#[cfg(all(windows, debug_assertions))]
+struct DevIcon {
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    handle: isize,
+}
+
+#[cfg(all(windows, debug_assertions))]
+fn dev_icon() -> Option<&'static DevIcon> {
+    static ICON: std::sync::OnceLock<Option<DevIcon>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| match build_dev_icon() {
+        Ok(icon) => Some(icon),
+        Err(error) => {
+            eprintln!("ce-file-explorer dev icon kept the plain artwork: {error}");
+            None
+        }
+    })
+    .as_ref()
+}
+
+#[cfg(all(windows, debug_assertions))]
+fn build_dev_icon() -> Result<DevIcon, String> {
+    let image = image::load_from_memory(APP_ICON_PNG)
+        .map_err(|error| error.to_string())?
+        .into_rgba8();
+    let outlined = yellow_outline(image);
+    let scaled = image::imageops::resize(&outlined, 256, 256, image::imageops::FilterType::Lanczos3);
+    let (width, height) = scaled.dimensions();
+    let rgba = scaled.into_raw();
+    let handle = hicon_from_rgba(&rgba, width, height)?;
+    Ok(DevIcon { rgba, width, height, handle })
+}
+
+/// A yellow stroke just inside the rounded icon, thick enough to survive the taskbar's downscale.
+#[cfg(all(windows, debug_assertions))]
+fn yellow_outline(mut image: image::RgbaImage) -> image::RgbaImage {
+    let (width, height) = image.dimensions();
+    let count = (width * height) as usize;
+    let mut dist = vec![u32::MAX; count];
+    for (index, pixel) in image.chunks_exact(4).enumerate() {
+        if pixel[3] <= 16 {
+            dist[index] = 0;
+        }
+    }
+    let w = width as i32;
+    let h = height as i32;
+    let at = |x: i32, y: i32| (y * w + x) as usize;
+    for y in 0..h {
+        for x in 0..w {
+            let index = at(x, y);
+            if dist[index] == 0 {
+                continue;
+            }
+            let mut best = dist[index];
+            if x > 0 {
+                best = best.min(dist[at(x - 1, y)].saturating_add(3));
+            }
+            if y > 0 {
+                best = best.min(dist[at(x, y - 1)].saturating_add(3));
+            }
+            if x > 0 && y > 0 {
+                best = best.min(dist[at(x - 1, y - 1)].saturating_add(4));
+            }
+            if x + 1 < w && y > 0 {
+                best = best.min(dist[at(x + 1, y - 1)].saturating_add(4));
+            }
+            dist[index] = best;
+        }
+    }
+    for y in (0..h).rev() {
+        for x in (0..w).rev() {
+            let index = at(x, y);
+            if dist[index] == 0 {
+                continue;
+            }
+            let mut best = dist[index];
+            if x + 1 < w {
+                best = best.min(dist[at(x + 1, y)].saturating_add(3));
+            }
+            if y + 1 < h {
+                best = best.min(dist[at(x, y + 1)].saturating_add(3));
+            }
+            if x + 1 < w && y + 1 < h {
+                best = best.min(dist[at(x + 1, y + 1)].saturating_add(4));
+            }
+            if x > 0 && y + 1 < h {
+                best = best.min(dist[at(x - 1, y + 1)].saturating_add(4));
+            }
+            dist[index] = best;
+        }
+    }
+
+    let stroke = ((width.min(height) as f32) * 0.055).round().max(8.0) as u32;
+    let limit = stroke.saturating_mul(3);
+    const YELLOW: [u8; 3] = [255, 208, 0];
+    for (index, pixel) in image.chunks_mut(4).enumerate() {
+        let distance = dist[index];
+        if pixel[3] <= 16 || distance == 0 || distance > limit {
+            continue;
+        }
+        let fade = if distance + 9 <= limit {
+            1.0
+        } else {
+            (limit - distance) as f32 / 9.0
+        };
+        for channel in 0..3 {
+            let base = pixel[channel] as f32;
+            pixel[channel] = (YELLOW[channel] as f32 * fade + base * (1.0 - fade)).round() as u8;
+        }
+    }
+    image
+}
+
+#[cfg(all(windows, debug_assertions))]
+fn hicon_from_rgba(rgba: &[u8], width: u32, height: u32) -> Result<isize, String> {
+    use windows::Win32::UI::WindowsAndMessaging::CreateIcon;
+
+    let mut bgra = rgba.to_vec();
+    let mut mask = Vec::with_capacity(bgra.len() / 4);
+    for pixel in bgra.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        mask.push(pixel[3].wrapping_sub(u8::MAX));
+    }
+    let icon = unsafe {
+        CreateIcon(None, width as i32, height as i32, 1, 32, mask.as_ptr(), bgra.as_ptr())
+    }
+    .map_err(|error| error.to_string())?;
+    Ok(icon.0 as isize)
+}
+
+#[cfg(all(windows, debug_assertions))]
+fn paint_taskbar_icon(window: &tauri::WebviewWindow, icon: isize) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageW, SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM, ICON_BIG, ICON_SMALL, ICON_SMALL2, WM_SETICON,
+    };
+
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = HWND(hwnd.0 as *mut core::ffi::c_void);
+    unsafe {
+        SetClassLongPtrW(hwnd, GCLP_HICON, icon);
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, icon);
+        for kind in [ICON_SMALL, ICON_BIG, ICON_SMALL2] {
+            SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon)));
+        }
+    }
+}
+
 /// Opens another explorer window in this process.
 ///
 /// A second process would be handed back here by the single-instance plugin and
@@ -122,9 +287,7 @@ async fn open_explorer_window(app: tauri::AppHandle, window: tauri::WebviewWindo
             return Err(format!("Couldn't open another window. {error}"));
         }
     };
-    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
-        let _ = created.set_icon(icon);
-    }
+    let _ = apply_window_icon(&created);
     forget_window(&app, &created);
     let _ = created.show();
     let _ = created.set_focus();
@@ -324,13 +487,13 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(WindowSeeds::default())
         .manage(fs::watch::FolderWatcher::default())
+        .manage(Arc::new(fs::transfer::TransferManager::default()))
         .manage(shred::Shredder::default())
         .manage(deep_search::DeepSearch::default())
         .setup(|app| {
             app.manage(default_explorer::LaunchQueue::capture());
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
             if let Some(window) = app.get_webview_window("main") {
-                window.set_icon(icon)?;
+                apply_window_icon(&window)?;
                 forget_window(app.handle(), &window);
             }
 
@@ -373,6 +536,7 @@ pub fn run() {
             preview_rename,
             apply_rename,
             fs::fs_list_dir,
+            fs::fs_list_dir_flat,
             fs::fs_stat,
             fs::fs_known_folders,
             fs::fs_expand_path,
@@ -380,6 +544,11 @@ pub fn run() {
             fs::fs_copy,
             fs::fs_move,
             fs::fs_transfer_cancel,
+            fs::fs_transfer_pause,
+            fs::fs_transfer_resume,
+            fs::fs_transfer_cancel_job,
+            fs::fs_transfer_set_parallel,
+            fs::fs_transfer_resolve_conflict,
             fs::fs_rename,
             fs::fs_delete,
             fs::fs_create_folder,
@@ -395,6 +564,13 @@ pub fn run() {
             fs::fs_thumbnail,
             fs::fs_read_text,
             fs::fs_file_details,
+            fs::fs_image_transform,
+            fs::fs_archive_list,
+            fs::fs_archive_read_text,
+            fs::fs_archive_extract_temp,
+            fs::fs_archive_extract_smart,
+            fs::fs_archive_extract_entries,
+            fs::fs_archive_compress_zip,
             fs::clipboard_set_files,
             fs::clipboard_get_files,
             fs::clipboard_save_image,

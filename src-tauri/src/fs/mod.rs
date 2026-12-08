@@ -1,15 +1,19 @@
 //! The file explorer's backend: listings, file operations, the folder watcher,
 //! shell integration, icons, the clipboard, and previews.
 
+pub mod archive;
 pub mod clipboard;
 pub mod icons;
+pub mod images;
 pub mod list;
 pub mod ops;
 pub mod preview;
 pub mod progress;
 pub mod shell;
+pub mod transfer;
 pub mod watch;
 
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 use crate::storage::remove::RemoveResult;
@@ -63,6 +67,14 @@ pub async fn fs_list_dir(path: String) -> Result<list::DirListing, String> {
 }
 
 #[tauri::command]
+pub async fn fs_list_dir_flat(
+    path: String,
+    max_entries: Option<usize>,
+) -> Result<list::DirListing, String> {
+    blocking(move || list::list_dir_flat(&path, max_entries)).await
+}
+
+#[tauri::command]
 pub async fn fs_stat(path: String) -> Result<list::FsEntry, String> {
     blocking(move || list::stat(&path)).await
 }
@@ -94,27 +106,69 @@ pub async fn fs_exists(paths: Vec<String>) -> Result<Vec<bool>, String> {
 pub async fn fs_copy(
     app: AppHandle,
     window: tauri::WebviewWindow,
+    manager: State<'_, Arc<transfer::TransferManager>>,
     paths: Vec<String>,
     dest: String,
+    in_app: Option<bool>,
 ) -> Result<ops::OpResult, String> {
     let owner = hwnd_of(&window);
-    blocking(move || ops::transfer(&app, &paths, &dest, ops::Transfer::Copy, owner)).await
+    let manager = Arc::clone(&manager);
+    let use_in_app = in_app.unwrap_or(true);
+    blocking(move || transfer::run_transfer(&manager, &app, &paths, &dest, true, use_in_app, owner)).await
 }
 
 #[tauri::command]
 pub async fn fs_move(
     app: AppHandle,
     window: tauri::WebviewWindow,
+    manager: State<'_, Arc<transfer::TransferManager>>,
     paths: Vec<String>,
     dest: String,
+    in_app: Option<bool>,
 ) -> Result<ops::OpResult, String> {
     let owner = hwnd_of(&window);
-    blocking(move || ops::transfer(&app, &paths, &dest, ops::Transfer::Move, owner)).await
+    let manager = Arc::clone(&manager);
+    let use_in_app = in_app.unwrap_or(true);
+    blocking(move || transfer::run_transfer(&manager, &app, &paths, &dest, false, use_in_app, owner)).await
 }
 
 #[tauri::command]
-pub fn fs_transfer_cancel() {
+pub fn fs_transfer_cancel(manager: State<'_, Arc<transfer::TransferManager>>) {
     progress::cancel();
+    manager.cancel_all();
+}
+
+#[tauri::command]
+pub fn fs_transfer_pause(manager: State<'_, Arc<transfer::TransferManager>>, id: u64) {
+    manager.pause(id);
+}
+
+#[tauri::command]
+pub fn fs_transfer_resume(manager: State<'_, Arc<transfer::TransferManager>>, id: u64) {
+    manager.resume(id);
+}
+
+#[tauri::command]
+pub fn fs_transfer_cancel_job(manager: State<'_, Arc<transfer::TransferManager>>, id: u64) {
+    manager.cancel_job(id);
+}
+
+#[tauri::command]
+pub fn fs_transfer_set_parallel(
+    manager: State<'_, Arc<transfer::TransferManager>>,
+    parallel: bool,
+) {
+    manager.set_parallel(parallel);
+}
+
+#[tauri::command]
+pub fn fs_transfer_resolve_conflict(
+    manager: State<'_, Arc<transfer::TransferManager>>,
+    job_id: u64,
+    resolution: String,
+    apply_all: bool,
+) -> Result<(), String> {
+    manager.resolve_conflict(job_id, resolution, apply_all)
 }
 
 #[tauri::command]
@@ -234,6 +288,69 @@ pub async fn fs_read_text(
 #[tauri::command]
 pub async fn fs_file_details(path: String) -> Result<preview::FileDetails, String> {
     blocking(move || Ok(preview::file_details(&path))).await
+}
+
+#[tauri::command]
+pub async fn fs_image_transform(
+    request: images::ImageTransformRequest,
+) -> Result<images::ImageTransformResult, String> {
+    blocking(move || Ok(images::transform(request))).await
+}
+
+#[tauri::command]
+pub async fn fs_archive_list(archive: String, inner: String) -> Result<list::DirListing, String> {
+    blocking(move || archive::list_archive(&archive, &inner)).await
+}
+
+#[tauri::command]
+pub async fn fs_archive_read_text(
+    archive: String,
+    inner: String,
+    max_bytes: Option<usize>,
+) -> Result<preview::TextPreview, String> {
+    blocking(move || archive::read_archive_text(&archive, &inner, max_bytes)).await
+}
+
+#[tauri::command]
+pub async fn fs_archive_extract_temp(archive: String, inner: String) -> Result<String, String> {
+    blocking(move || archive::extract_to_temp(&archive, &inner)).await
+}
+
+#[tauri::command]
+pub async fn fs_archive_extract_smart(
+    app: AppHandle,
+    manager: State<'_, Arc<transfer::TransferManager>>,
+    archive: String,
+    dest_dir: String,
+    force_subfolder: Option<bool>,
+) -> Result<ops::OpResult, String> {
+    let manager = Arc::clone(&manager);
+    let force = force_subfolder.unwrap_or(false);
+    blocking(move || archive::extract_smart(&manager, Some(&app), &archive, &dest_dir, force)).await
+}
+
+#[tauri::command]
+pub async fn fs_archive_extract_entries(
+    app: AppHandle,
+    manager: State<'_, Arc<transfer::TransferManager>>,
+    archive: String,
+    entries: Vec<String>,
+    dest_dir: String,
+) -> Result<ops::OpResult, String> {
+    let manager = Arc::clone(&manager);
+    blocking(move || archive::extract_entries(&manager, Some(&app), &archive, &entries, &dest_dir))
+        .await
+}
+
+#[tauri::command]
+pub async fn fs_archive_compress_zip(
+    app: AppHandle,
+    manager: State<'_, Arc<transfer::TransferManager>>,
+    paths: Vec<String>,
+    output_zip: String,
+) -> Result<ops::OpResult, String> {
+    let manager = Arc::clone(&manager);
+    blocking(move || archive::compress_zip(&manager, Some(&app), &paths, &output_zip)).await
 }
 
 #[tauri::command]

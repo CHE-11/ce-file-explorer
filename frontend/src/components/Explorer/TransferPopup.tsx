@@ -1,18 +1,27 @@
-import { Check, Copy, FolderInput, Loader2 } from "lucide-react";
+import { Archive, Check, Copy, FolderInput, Layers, Loader2, Pause, Play, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TransferProgress } from "../../../../types/explorer";
-import { cancelTransfer, onTransferProgress } from "../../lib/fs-client";
+import { cn } from "../../lib/cn";
 import { formatBytes, formatCount, plural } from "../../lib/format";
+import { cancelTransferJob, onTransferProgress, pauseTransfer, resumeTransfer, setTransferParallel } from "../../lib/fs-client";
 import { nameOf } from "../../lib/paths";
 import { Button } from "../Button";
 
 const SAMPLES = 64;
 const SAMPLE_MS = 250;
-const REVEAL_MS = 350;
+const REVEAL_MS = 250;
 const WIDTH = 320;
-const HEIGHT = 78;
+const HEIGHT = 72;
 const PAD_X = 2;
 const PAD_Y = 8;
+
+type JobRecord = {
+  progress: TransferProgress;
+  samples: number[];
+  started: number;
+  visible: boolean;
+  cancelling: boolean;
+};
 
 function emptySamples() {
   return Array.from({ length: SAMPLES }, () => 0);
@@ -37,12 +46,21 @@ function formatElapsed(ms: number) {
 }
 
 function etaText(progress: TransferProgress) {
+  if (progress.phase === "queued") {
+    return "Waiting in queue";
+  }
+  if (progress.phase === "paused") {
+    return "Paused";
+  }
+  if (progress.phase === "conflict") {
+    return "Waiting for conflict choice";
+  }
   if (progress.phase === "measuring") {
     return "Counting files";
   }
   if (progress.phase === "done") {
     if (progress.failed) {
-      return "Stopped before it finished";
+      return progress.error || "Stopped before it finished";
     }
     if (progress.aborted) {
       return "Cancelled";
@@ -80,6 +98,15 @@ function statsLine(progress: TransferProgress) {
 }
 
 function titleOf(progress: TransferProgress) {
+  if (progress.phase === "queued") {
+    return progress.kind === "copy" ? "Copy queued" : progress.kind === "move" ? "Move queued" : progress.kind === "extract" ? "Extract queued" : "Compress queued";
+  }
+  if (progress.phase === "paused") {
+    return "Paused";
+  }
+  if (progress.phase === "conflict") {
+    return "File conflict";
+  }
   if (progress.phase === "measuring") {
     return "Preparing";
   }
@@ -88,11 +115,21 @@ function titleOf(progress: TransferProgress) {
       return "Stopped";
     }
     if (progress.aborted) {
-      return progress.kind === "copy" ? "Copy cancelled" : "Move cancelled";
+      return "Cancelled";
     }
-    return progress.kind === "copy" ? "Copied" : "Moved";
+    return progress.kind === "copy" ? "Copied" : progress.kind === "move" ? "Moved" : progress.kind === "extract" ? "Extracted" : "Compressed";
   }
-  return progress.kind === "copy" ? "Copying" : "Moving";
+  return progress.kind === "copy" ? "Copying" : progress.kind === "move" ? "Moving" : progress.kind === "extract" ? "Extracting" : "Compressing";
+}
+
+function iconOf(progress: TransferProgress) {
+  if (progress.phase === "done" && !progress.failed && !progress.aborted) {
+    return Check;
+  }
+  if (progress.kind === "extract" || progress.kind === "compress") {
+    return Archive;
+  }
+  return progress.kind === "copy" ? Copy : FolderInput;
 }
 
 function smoothLine(points: readonly (readonly [number, number])[]) {
@@ -137,7 +174,7 @@ function SpeedChart({ samples }: { samples: number[] }) {
 
   return (
     <div id="transfer-popup-chart-frame" className="relative mt-2 overflow-hidden rounded-lg bg-zinc-950/80">
-      <svg id="transfer-popup-chart" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-[4.75rem] w-full" role="img" aria-label="Write speed">
+      <svg id="transfer-popup-chart" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-[4.25rem] w-full" role="img" aria-label="Write speed">
         <defs id="transfer-popup-chart-defs">
           <linearGradient id="transfer-popup-chart-fill" x1="0" y1="0" x2="0" y2="1">
             <stop id="transfer-popup-chart-fill-start" offset="0%" stopColor="#38bdf8" stopOpacity="0.45" />
@@ -161,106 +198,173 @@ function SpeedChart({ samples }: { samples: number[] }) {
   );
 }
 
-/** Floating copy and move progress, with write speed over the last 16 seconds. */
+/** Floating multi-job transfer queue with speed chart, pause/resume, and queue/parallel switch. */
 export function TransferPopup() {
-  const [progress, setProgress] = useState<TransferProgress | null>(null);
-  const [visible, setVisible] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [samples, setSamples] = useState<number[]>(emptySamples);
+  const [jobs, setJobs] = useState<Map<number, JobRecord>>(() => new Map());
+  const [parallel, setParallel] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const started = useRef(Date.now());
-  const speed = useRef(0);
-  const job = useRef(0);
-  const visibleRef = useRef(false);
-  const revealTimer = useRef<number | null>(null);
-  const hideTimer = useRef<number | null>(null);
+  const revealTimers = useRef(new Map<number, number>());
+  const hideTimers = useRef(new Map<number, number>());
 
   useEffect(() => {
     const stop = onTransferProgress((next) => {
-      speed.current = next.bytesPerSecond;
-      if (hideTimer.current !== null && next.phase !== "done") {
-        window.clearTimeout(hideTimer.current);
-        hideTimer.current = null;
-      }
-      if (next.phase !== "done" && next.id !== job.current) {
-        job.current = next.id;
-        started.current = Date.now();
-        setSamples(emptySamples());
-        setCancelling(false);
-      }
-      if (next.phase === "done") {
-        job.current = next.id;
-        if (revealTimer.current !== null) {
-          window.clearTimeout(revealTimer.current);
-          revealTimer.current = null;
+      const clearReveal = () => {
+        const timer = revealTimers.current.get(next.id);
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+          revealTimers.current.delete(next.id);
         }
-        if (!visibleRef.current) {
-          setProgress(null);
-          return;
+      };
+      const clearHide = () => {
+        const timer = hideTimers.current.get(next.id);
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+          hideTimers.current.delete(next.id);
         }
-        setProgress(next);
-        setCancelling(false);
-        hideTimer.current = window.setTimeout(() => {
-          hideTimer.current = null;
-          visibleRef.current = false;
-          setVisible(false);
-          setProgress(null);
-        }, next.failed || next.aborted ? 2400 : 1600);
-        return;
+      };
+
+      if (next.phase !== "done") {
+        clearHide();
       }
-      setProgress(next);
-      if (!visibleRef.current && revealTimer.current === null) {
-        revealTimer.current = window.setTimeout(() => {
-          revealTimer.current = null;
-          visibleRef.current = true;
-          setVisible(true);
-        }, REVEAL_MS);
-      }
+
+      setJobs((prev) => {
+        const copy = new Map(prev);
+        const existing = copy.get(next.id);
+        if (next.phase === "done") {
+          clearReveal();
+          if (!existing?.visible) {
+            copy.delete(next.id);
+            return copy;
+          }
+          copy.set(next.id, { ...existing, progress: next, cancelling: false });
+          clearHide();
+          const hideTimer = window.setTimeout(() => {
+            hideTimers.current.delete(next.id);
+            setJobs((curr) => {
+              const after = new Map(curr);
+              after.delete(next.id);
+              return after;
+            });
+          }, next.failed || next.aborted ? 2600 : 1600);
+          hideTimers.current.set(next.id, hideTimer);
+          return copy;
+        }
+
+        const record: JobRecord = existing
+          ? { ...existing, progress: next }
+          : { progress: next, samples: emptySamples(), started: Date.now(), visible: false, cancelling: false };
+        copy.set(next.id, record);
+
+        if (!record.visible && !revealTimers.current.has(next.id)) {
+          const timer = window.setTimeout(() => {
+            revealTimers.current.delete(next.id);
+            setJobs((curr) => {
+              const item = curr.get(next.id);
+              if (!item) {
+                return curr;
+              }
+              const nextMap = new Map(curr);
+              nextMap.set(next.id, { ...item, visible: true });
+              return nextMap;
+            });
+          }, REVEAL_MS);
+          revealTimers.current.set(next.id, timer);
+        }
+        return copy;
+      });
     });
+
     return () => {
       void stop.then((unlisten) => unlisten());
-      if (revealTimer.current !== null) {
-        window.clearTimeout(revealTimer.current);
+      for (const timer of revealTimers.current.values()) {
+        window.clearTimeout(timer);
       }
-      if (hideTimer.current !== null) {
-        window.clearTimeout(hideTimer.current);
+      for (const timer of hideTimers.current.values()) {
+        window.clearTimeout(timer);
       }
+      revealTimers.current.clear();
+      hideTimers.current.clear();
     };
   }, []);
 
+  const visibleJobs = useMemo(
+    () => Array.from(jobs.values()).filter((job) => job.visible).sort((a, b) => a.progress.id - b.progress.id),
+    [jobs],
+  );
+
   useEffect(() => {
-    if (!visible) {
+    if (visibleJobs.length === 0) {
       return;
     }
     const timer = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(timer);
-  }, [visible]);
+  }, [visibleJobs.length]);
 
   useEffect(() => {
-    if (!visible || progress?.phase !== "running") {
+    const hasRunning = visibleJobs.some((job) => job.progress.phase === "running");
+    if (!hasRunning) {
       return;
     }
     const timer = window.setInterval(() => {
-      setSamples((current) => current.slice(1).concat(speed.current));
+      setJobs((prev) => {
+        let changed = false;
+        const next = new Map(prev);
+        for (const [id, record] of next.entries()) {
+          if (record.progress.phase === "running") {
+            changed = true;
+            next.set(id, { ...record, samples: record.samples.slice(1).concat(record.progress.bytesPerSecond) });
+          }
+        }
+        return changed ? next : prev;
+      });
     }, SAMPLE_MS);
     return () => window.clearInterval(timer);
-  }, [visible, progress?.phase, progress?.id]);
+  }, [visibleJobs]);
 
-  if (!visible || !progress) {
+  if (visibleJobs.length === 0) {
     return null;
   }
 
+  const primary = visibleJobs.find((job) => job.progress.phase === "running" || job.progress.phase === "conflict" || job.progress.phase === "paused") ?? visibleJobs[0];
+  const secondary = visibleJobs.filter((job) => job.progress.id !== primary.progress.id);
+  const progress = primary.progress;
   const measuring = progress.phase === "measuring";
   const running = progress.phase !== "done";
+  const isPaused = progress.phase === "paused" || progress.paused === true;
   const ratio = progress.bytesTotal > 0 ? progress.bytesDone / progress.bytesTotal : progress.fraction;
   const percent = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
   const eta = etaText(progress);
-  const Icon = progress.phase === "done" && !progress.failed && !progress.aborted ? Check : progress.kind === "copy" ? Copy : FolderInput;
+  const Icon = iconOf(progress);
+
+  const toggleParallel = () => {
+    const next = !parallel;
+    setParallel(next);
+    void setTransferParallel(next);
+  };
 
   return (
     <aside id="transfer-popup" role="status" aria-live="polite" aria-label={titleOf(progress)} className="fixed right-4 bottom-4 z-30 w-[23rem] overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-900/95 shadow-2xl shadow-black/50 backdrop-blur-md select-none">
       <div id="transfer-popup-accent" className="h-0.5 bg-gradient-to-r from-sky-400 via-sky-500/30 to-transparent" />
       <div id="transfer-popup-body" className="px-3.5 pt-3 pb-3.5">
+        <div id="transfer-popup-queue-bar" className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
+          <span id="transfer-popup-queue-count" className="flex items-center gap-1">
+            <Layers id="transfer-popup-queue-icon" className="size-3 text-sky-400" aria-hidden="true" />
+            {visibleJobs.length === 1 ? "Transfer" : `${visibleJobs.length} active / queued`}
+          </span>
+          <button
+            id="transfer-popup-parallel-toggle"
+            type="button"
+            title={parallel ? "Running up to 3 transfers in parallel" : "Running transfers sequentially in a queue"}
+            onClick={toggleParallel}
+            className={cn(
+              "rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors",
+              parallel ? "bg-sky-500/20 text-sky-300" : "bg-zinc-800 text-zinc-400 hover:text-zinc-200",
+            )}
+          >
+            {parallel ? "Parallel" : "Queued"}
+          </button>
+        </div>
+
         <div id="transfer-popup-header" className="flex items-start gap-2.5">
           <div id="transfer-popup-icon" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300">
             {measuring ? <Loader2 id="transfer-popup-spinner" className="h-4 w-4 animate-spin" /> : <Icon id="transfer-popup-glyph" className="h-4 w-4" />}
@@ -278,28 +382,32 @@ export function TransferPopup() {
               {measuring ? "…" : `${percent}%`}
             </p>
             <p id="transfer-popup-elapsed" className="mt-1 text-[11px] text-zinc-500 tabular-nums">
-              {formatElapsed(now - started.current)}
+              {formatElapsed(now - primary.started)}
             </p>
           </div>
         </div>
-        <div id="transfer-popup-speed-row" className="mt-3 flex items-end justify-between gap-3">
+
+        <div id="transfer-popup-speed-row" className="mt-2.5 flex items-end justify-between gap-3">
           <div id="transfer-popup-speed-block">
             <p id="transfer-popup-speed-label" className="text-[10px] tracking-wide text-zinc-500 uppercase">
-              {measuring ? "Counted" : "Write speed"}
+              {measuring ? "Counted" : "Speed"}
             </p>
-            <p id="transfer-popup-speed" className="text-2xl leading-none font-semibold text-zinc-50 tabular-nums">
-              {measuring ? (progress.bytesTotal > 0 ? formatBytes(progress.bytesTotal) : "—") : formatSpeed(progress.bytesPerSecond)}
+            <p id="transfer-popup-speed" className="text-xl leading-none font-semibold text-zinc-50 tabular-nums">
+              {measuring ? (progress.bytesTotal > 0 ? formatBytes(progress.bytesTotal) : "—") : isPaused ? "Paused" : formatSpeed(progress.bytesPerSecond)}
             </p>
           </div>
         </div>
-        <SpeedChart samples={samples} />
+        <SpeedChart samples={primary.samples} />
         <div id="transfer-popup-bar" className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-zinc-800">
           {measuring ? (
             <div id="transfer-popup-bar-fill" className="h-full w-full animate-pulse bg-sky-500/50" />
           ) : (
             <div
               id="transfer-popup-bar-fill"
-              className="h-full rounded-full bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.65)] transition-[width] duration-300"
+              className={cn(
+                "h-full rounded-full transition-[width] duration-300",
+                isPaused ? "bg-amber-400" : "bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.65)]",
+              )}
               style={{ width: `${percent}%` }}
             />
           )}
@@ -307,7 +415,7 @@ export function TransferPopup() {
         <p id="transfer-popup-current" title={progress.current} className="mt-2 truncate text-xs text-zinc-400">
           {progress.current || (measuring ? "Counting files" : "Starting")}
         </p>
-        <div id="transfer-popup-footer" className="mt-2.5 flex items-center justify-between gap-3">
+        <div id="transfer-popup-footer" className="mt-2.5 flex items-center justify-between gap-2">
           <div id="transfer-popup-stats" className="min-w-0">
             <p id="transfer-popup-bytes" className="truncate text-xs text-zinc-300 tabular-nums">
               {statsLine(progress)}
@@ -319,20 +427,87 @@ export function TransferPopup() {
             ) : null}
           </div>
           {running ? (
-            <Button
-              id="transfer-popup-cancel"
-              variant="outline"
-              size="sm"
-              disabled={cancelling}
-              onClick={() => {
-                setCancelling(true);
-                void cancelTransfer();
-              }}
-            >
-              {cancelling ? "Cancelling" : "Cancel"}
-            </Button>
+            <div id="transfer-popup-controls" className="flex shrink-0 items-center gap-1">
+              {progress.phase === "running" || progress.phase === "paused" ? (
+                <Button
+                  id="transfer-popup-pause"
+                  variant="outline"
+                  size="sm"
+                  title={isPaused ? "Resume" : "Pause"}
+                  onClick={() => void (isPaused ? resumeTransfer(progress.id) : pauseTransfer(progress.id))}
+                >
+                  {isPaused ? <Play id="transfer-popup-pause-icon" className="size-3.5" aria-hidden="true" /> : <Pause id="transfer-popup-pause-icon" className="size-3.5" aria-hidden="true" />}
+                </Button>
+              ) : null}
+              <Button
+                id="transfer-popup-cancel"
+                variant="outline"
+                size="sm"
+                disabled={primary.cancelling}
+                onClick={() => {
+                  setJobs((prev) => {
+                    const next = new Map(prev);
+                    const rec = next.get(progress.id);
+                    if (rec) {
+                      next.set(progress.id, { ...rec, cancelling: true });
+                    }
+                    return next;
+                  });
+                  void cancelTransferJob(progress.id);
+                }}
+              >
+                {primary.cancelling ? "Cancelling" : "Cancel"}
+              </Button>
+            </div>
           ) : null}
         </div>
+
+        {secondary.length > 0 ? (
+          <div id="transfer-popup-secondary" className="mt-3 flex max-h-36 flex-col gap-1.5 overflow-y-auto border-t border-zinc-800 pt-2.5">
+            {secondary.map((job) => {
+              const p = job.progress;
+              const pct = Math.round(Math.min(1, Math.max(0, p.bytesTotal > 0 ? p.bytesDone / p.bytesTotal : p.fraction)) * 100);
+              const paused = p.phase === "paused" || p.paused;
+              return (
+                <div id={`transfer-job-${p.id}`} key={p.id} className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5">
+                  <div id={`transfer-job-${p.id}-head`} className="flex items-center gap-2 text-xs">
+                    <span id={`transfer-job-${p.id}-title`} className="min-w-0 flex-1 truncate font-medium text-zinc-200">
+                      {titleOf(p)} → {nameOf(p.dest) || p.dest}
+                    </span>
+                    <span id={`transfer-job-${p.id}-pct`} className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                      {pct}%
+                    </span>
+                    {p.phase === "running" || p.phase === "paused" ? (
+                      <button
+                        id={`transfer-job-${p.id}-pause`}
+                        type="button"
+                        title={paused ? "Resume" : "Pause"}
+                        onClick={() => void (paused ? resumeTransfer(p.id) : pauseTransfer(p.id))}
+                        className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                      >
+                        {paused ? <Play id={`transfer-job-${p.id}-pause-icon`} className="size-3" /> : <Pause id={`transfer-job-${p.id}-pause-icon`} className="size-3" />}
+                      </button>
+                    ) : null}
+                    {p.phase !== "done" ? (
+                      <button
+                        id={`transfer-job-${p.id}-cancel`}
+                        type="button"
+                        title="Cancel"
+                        onClick={() => void cancelTransferJob(p.id)}
+                        className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
+                      >
+                        <X id={`transfer-job-${p.id}-cancel-icon`} className="size-3" />
+                      </button>
+                    ) : null}
+                  </div>
+                  <div id={`transfer-job-${p.id}-bar`} className="mt-1 h-1 overflow-hidden rounded-full bg-zinc-800">
+                    <div id={`transfer-job-${p.id}-fill`} className="h-full bg-sky-400" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
     </aside>
   );

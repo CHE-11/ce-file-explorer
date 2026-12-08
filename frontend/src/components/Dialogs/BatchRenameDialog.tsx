@@ -30,7 +30,35 @@ export function BatchRenameDialog() {
         </Button>
       }
     >
-      {paths ? <BatchRename key={paths.join("|")} initialPaths={paths} /> : null}
+      {paths ? (
+        <BatchRename
+          key={paths.join("|")}
+          initialPaths={paths}
+          onApplied={(pairs) => {
+            const folders = Array.from(new Set(pairs.map((p) => parentPath(p.from)).filter((f): f is string => !!f)));
+            dispatch({ type: "refresh", folders });
+            dispatch({
+              type: "recordOperation",
+              entry: {
+                id: crypto.randomUUID(),
+                timestamp: Date.now(),
+                label: `Batch rename (${pairs.length})`,
+                kind: "batch-rename",
+                pairs,
+              },
+              activity: {
+                id: crypto.randomUUID(),
+                timestamp: Date.now(),
+                kind: "rename",
+                title: `Batch renamed ${pairs.length} item${pairs.length === 1 ? "" : "s"}`,
+                detail: folders[0] ?? "",
+                status: "success",
+                folder: folders[0],
+              },
+            });
+          }}
+        />
+      ) : null}
     </Dialog>
   );
 }

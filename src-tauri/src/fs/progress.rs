@@ -37,6 +37,10 @@ pub struct TransferProgress {
     pub fraction: f64,
     pub aborted: bool,
     pub failed: bool,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 struct Live {
@@ -159,6 +163,8 @@ fn snapshot(
         fraction,
         aborted,
         failed,
+        paused: false,
+        error: None,
     }
 }
 
@@ -287,6 +293,7 @@ pub fn perform(
         return Ok(OpResult {
             created: Vec::new(),
             aborted: true,
+            moved_pairs: Vec::new(),
         });
     }
     reporter.edit("running", true, begin_running);
@@ -294,7 +301,11 @@ pub fn perform(
         Ok((created, aborted)) => {
             finish.aborted = aborted;
             finish.complete = !aborted;
-            Ok(OpResult { created, aborted })
+            Ok(OpResult {
+                created,
+                aborted,
+                moved_pairs: Vec::new(),
+            })
         }
         Err(error) => {
             let aborted = CANCEL.load(Ordering::Relaxed);
@@ -897,6 +908,8 @@ mod tests {
             fraction: 0.25,
             aborted: false,
             failed: false,
+            paused: false,
+            error: None,
         };
         let json = serde_json::to_string(&progress).unwrap();
         assert!(json.contains("\"bytesPerSecond\":5.0"));
