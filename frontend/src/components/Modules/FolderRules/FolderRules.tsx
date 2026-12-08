@@ -532,6 +532,8 @@ function RuleEditor({ rule, first, last, onChange, onMove, onRemove, onBrowse }:
         <input
           id={`${base}-name`}
           value={rule.name}
+          placeholder="Rule name"
+          title="Rule name. Use {rule} in a rename pattern to insert it."
           onChange={(event) => onChange((current) => ({ ...current, name: event.target.value }))}
           className={cn(INPUT, "min-w-0 flex-1 font-medium")}
         />
@@ -669,11 +671,11 @@ function RuleEditor({ rule, first, last, onChange, onMove, onRemove, onBrowse }:
               ) : null}
               {step.action === "rename" ? (
                 <label id={`${stepId}-pattern-label`} className="flex min-w-64 flex-1 flex-col gap-1 text-xs text-zinc-400">
-                  New name ({"{name}"}, {"{ext}"}, {"{yyyy-MM-dd}"})
+                  New name ({"{name}"}, {"{ext}"}, {"{rule}"}, {"{MM}-{DD}-{YYYY}"})
                   <input
                     id={`${stepId}-pattern`}
                     value={step.renamePattern}
-                    placeholder="{yyyy-MM-dd} {name}"
+                    placeholder="{MM}-{DD}-{YYYY} - {rule}"
                     onChange={(event) => editStep(step.id, (current) => ({ ...current, renamePattern: event.target.value }))}
                     className={INPUT}
                   />

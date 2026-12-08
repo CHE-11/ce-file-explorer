@@ -466,6 +466,7 @@ impl FolderRules {
         );
         if !dry_run {
             self.log(record.clone());
+            notify_rule(&self.inner.app, &record);
         }
         Some(record)
     }
@@ -726,7 +727,7 @@ fn apply_chain(
                 "Send to Recycle Bin has to be the last step.".into(),
             );
         }
-        let planned = match plan_target(step, &current) {
+        let planned = match plan_target(step, &current, &rule.name) {
             Ok(target) => target,
             Err(error) => return fail(produced, final_to, error),
         };
@@ -805,12 +806,12 @@ fn step_detail(action: &str) -> String {
 }
 
 /// Where a file will go. `None` means it stays put (recycle).
-fn plan_target(step: &RuleStep, path: &Path) -> Result<Option<PathBuf>, String> {
+fn plan_target(step: &RuleStep, path: &Path, rule_name: &str) -> Result<Option<PathBuf>, String> {
     let name = display_name(path);
     let desired = match step.action.as_str() {
-        "move" | "copy" => Path::new(&expand_dates(step.target.trim())).join(&name),
+        "move" | "copy" => Path::new(&fill_rule(step.target.trim(), rule_name)).join(&name),
         "rename" => {
-            let next = rename_to(&step.rename_pattern, path);
+            let next = rename_to(&step.rename_pattern, path, rule_name);
             if next.is_empty() || next == name {
                 return Err("The rename pattern gives the same name.".into());
             }
@@ -919,10 +920,12 @@ fn numbered(path: &Path) -> PathBuf {
 
 const NAME_MARK: char = '\u{E001}';
 const EXT_MARK: char = '\u{E002}';
+const RULE_MARK: char = '\u{E003}';
 
 /// `{name}` is the name without its extension, `{ext}` is the extension
-/// without the dot, and any other `{...}` is a date picture such as `{yyyy-MM-dd}`.
-fn rename_to(pattern: &str, path: &Path) -> String {
+/// without the dot, `{rule}` is the rule name, and any other `{...}` is a
+/// date picture such as `{MM}-{DD}-{YYYY}` or `{yyyy-MM-dd}`.
+fn rename_to(pattern: &str, path: &Path, rule_name: &str) -> String {
     let stem = path
         .file_stem()
         .map(|stem| stem.to_string_lossy().to_string())
@@ -932,14 +935,19 @@ fn rename_to(pattern: &str, path: &Path) -> String {
         .map(|extension| extension.to_string_lossy().to_string())
         .unwrap_or_default();
     let marked = replace_token(
-        &replace_token(pattern.trim(), "name", NAME_MARK),
-        "ext",
-        EXT_MARK,
+        &replace_token(
+            &replace_token(pattern.trim(), "name", NAME_MARK),
+            "ext",
+            EXT_MARK,
+        ),
+        "rule",
+        RULE_MARK,
     );
     let dated = expand_dates(&marked);
     let mut name = dated
         .replace(NAME_MARK, &stem)
-        .replace(EXT_MARK, &extension);
+        .replace(EXT_MARK, &extension)
+        .replace(RULE_MARK, &file_token(rule_name));
     if !pattern.to_lowercase().contains("{ext}") && !extension.is_empty() {
         name.push('.');
         name.push_str(&extension);
@@ -964,6 +972,21 @@ fn replace_token(text: &str, token: &str, mark: char) -> String {
     out
 }
 
+fn fill_rule(text: &str, rule_name: &str) -> String {
+    let marked = replace_token(text, "rule", RULE_MARK);
+    expand_dates(&marked).replace(RULE_MARK, &file_token(rule_name))
+}
+
+/// A rule name used inside a file or folder name. Path characters are dropped
+/// so `{rule}` stays one segment.
+fn file_token(name: &str) -> String {
+    name.chars()
+        .filter(|ch| !matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 fn expand_dates(text: &str) -> String {
     if text.contains('{') {
         render_now(text)
@@ -973,8 +996,12 @@ fn expand_dates(text: &str) -> String {
 }
 
 /// `{yyyy-MM-dd}` and the other pictures in a brace become the current local time.
+/// `{DD}` and `{YYYY}` match `{dd}` and `{yyyy}`. `{MM}` stays the month.
 fn render_now(text: &str) -> String {
-    let now = chrono::Local::now();
+    render_at(text, chrono::Local::now())
+}
+
+fn render_at(text: &str, now: chrono::DateTime<chrono::Local>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find('{') {
@@ -992,21 +1019,67 @@ fn render_now(text: &str) -> String {
     out
 }
 
+/// Longer tokens win, and year and day accept either case. `MM` is the month
+/// and `mm` is the minute, so those two stay case-sensitive.
 fn expand_picture(picture: &str, now: chrono::DateTime<chrono::Local>) -> String {
-    let mut picture = picture.to_string();
-    for (token, value) in [
-        ("yyyy", now.format("%Y").to_string()),
-        ("yy", now.format("%y").to_string()),
-        ("MM", now.format("%m").to_string()),
-        ("dd", now.format("%d").to_string()),
-        ("HH", now.format("%H").to_string()),
-        ("hh", now.format("%I").to_string()),
-        ("mm", now.format("%M").to_string()),
-        ("ss", now.format("%S").to_string()),
-    ] {
-        picture = picture.replace(token, &value);
+    let chars: Vec<char> = picture.chars().collect();
+    let mut out = String::new();
+    let mut index = 0;
+    while index < chars.len() {
+        if let Some((len, value)) = date_token(&chars[index..], now) {
+            out.push_str(&value);
+            index += len;
+        } else {
+            out.push(chars[index]);
+            index += 1;
+        }
     }
-    picture
+    out
+}
+
+fn date_token(chars: &[char], now: chrono::DateTime<chrono::Local>) -> Option<(usize, String)> {
+    let head: String = chars.iter().take(4).collect();
+    let lower = head.to_ascii_lowercase();
+    if lower.starts_with("yyyy") {
+        return Some((4, now.format("%Y").to_string()));
+    }
+    if head.starts_with("MM") {
+        return Some((2, now.format("%m").to_string()));
+    }
+    if head.starts_with("mm") {
+        return Some((2, now.format("%M").to_string()));
+    }
+    if lower.starts_with("dd") {
+        return Some((2, now.format("%d").to_string()));
+    }
+    if lower.starts_with("yy") {
+        return Some((2, now.format("%y").to_string()));
+    }
+    if head.starts_with("HH") {
+        return Some((2, now.format("%H").to_string()));
+    }
+    if head.starts_with("hh") {
+        return Some((2, now.format("%I").to_string()));
+    }
+    if lower.starts_with("ss") {
+        return Some((2, now.format("%S").to_string()));
+    }
+    None
+}
+
+fn notify_rule(app: &AppHandle, record: &ActivityEntry) {
+    use tauri_plugin_notification::NotificationExt;
+    let title = if record.rule.trim().is_empty() {
+        "Folder rule".to_string()
+    } else {
+        record.rule.clone()
+    };
+    let body = if record.to.is_empty() {
+        format!("{}\n{}", record.file, record.detail)
+    } else {
+        format!("{}\n{}\n{}", record.file, record.detail, record.to)
+    };
+    let _ = app.notification().builder().title(title).body(body).show();
 }
 
 fn recycle(app: Option<&AppHandle>, path: &Path) -> Result<(), String> {
@@ -1170,8 +1243,8 @@ fn prepare(file: FolderRulesFile) -> Result<FolderRulesFile, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FolderRulesFile, Rule, RuleMatch, RuleStep, WatchedFolder, apply_chain, matches, normalize,
-        numbered, prepare, rename_to, wildcard,
+        FolderRulesFile, Rule, RuleMatch, RuleStep, WatchedFolder, apply_chain, expand_picture,
+        matches, normalize, numbered, prepare, rename_to, render_at, wildcard,
     };
     use std::path::Path;
     use std::time::{Duration, SystemTime};
@@ -1273,16 +1346,39 @@ mod tests {
     #[test]
     fn rename_patterns_keep_the_extension() {
         let path = Path::new("C:\\Downloads\\scan.PDF");
-        assert_eq!(rename_to("{name}-signed", path), "scan-signed.PDF");
-        assert_eq!(rename_to("{NAME}.{ext}", path), "scan.PDF");
-        assert_eq!(rename_to("a/b:{name}", path), "abscan.PDF");
+        assert_eq!(rename_to("{name}-signed", path, ""), "scan-signed.PDF");
+        assert_eq!(rename_to("{NAME}.{ext}", path, ""), "scan.PDF");
+        assert_eq!(rename_to("a/b:{name}", path, ""), "abscan.PDF");
     }
 
     #[test]
     fn a_date_picture_uses_the_local_day() {
         let path = Path::new("C:\\Downloads\\scan.PDF");
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-        assert_eq!(rename_to("{yyyy-MM-dd} {name}", path), format!("{today} scan.PDF"));
+        assert_eq!(
+            rename_to("{yyyy-MM-dd} {name}", path, ""),
+            format!("{today} scan.PDF")
+        );
+    }
+
+    #[test]
+    fn uppercase_date_tokens_and_the_rule_name_all_expand() {
+        let now = chrono::TimeZone::with_ymd_and_hms(&chrono::Local, 2026, 12, 8, 15, 4, 9).unwrap();
+        assert_eq!(render_at("{MM}-{DD}-{YYYY}", now), "12-08-2026");
+        assert_eq!(render_at("{yyyy-MM-dd}", now), "2026-12-08");
+        assert_eq!(expand_picture("mm", now), "04");
+        assert_eq!(expand_picture("MM", now), "12");
+        let path = Path::new("C:\\Downloads\\scan.PDF");
+        let today = render_at("{MM}-{DD}-{YYYY}", chrono::Local::now());
+        let named = rename_to(
+            "{MM}-{DD}-{YYYY} - {rule}",
+            path,
+            "Delinquent and Proactive Orders",
+        );
+        assert_eq!(
+            named,
+            format!("{today} - Delinquent and Proactive Orders.PDF")
+        );
     }
 
     #[test]

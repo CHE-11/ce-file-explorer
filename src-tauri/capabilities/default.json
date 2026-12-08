@@ -15,6 +15,7 @@
     "core:window:allow-set-focus",
     "core:window:allow-start-dragging",
     "dialog:default",
+    "notification:default",
     "store:default",
     "drag:default",
     "updater:default",

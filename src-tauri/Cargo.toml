@@ -1,6 +1,6 @@
 [package]
 name = "ce-file-explorer"
-version = "1.0.7"
+version = "1.0.9"
 description = "Dual-pane file explorer for Windows"
 authors = ["you"]
 edition = "2024"
@@ -28,6 +28,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = ["devtools", "protocol-asset", "image-png"] }
 reqwest = { version = "0.12", features = ["json"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
 tauri-plugin-drag = "2"
 tauri-plugin-process = "2"
 tauri-plugin-store = "2"
