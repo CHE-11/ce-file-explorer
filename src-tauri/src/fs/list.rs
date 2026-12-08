@@ -262,8 +262,8 @@ pub struct KnownFolder {
 #[cfg(windows)]
 pub fn known_folders() -> Vec<KnownFolder> {
     use windows::Win32::UI::Shell::{
-        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures,
-        FOLDERID_Profile, FOLDERID_Videos,
+        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music,
+        FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_Videos,
     };
 
     let wanted = [
@@ -302,12 +302,12 @@ fn known_folder_path(guid: &windows::core::GUID) -> Option<String> {
 #[cfg(windows)]
 fn known_folder_alias(name: &str) -> Option<String> {
     use windows::Win32::UI::Shell::{
-        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Favorites, FOLDERID_Fonts,
-        FOLDERID_LocalAppData, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData,
-        FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Public, FOLDERID_PublicDesktop,
-        FOLDERID_PublicDocuments, FOLDERID_PublicDownloads, FOLDERID_Recent, FOLDERID_RoamingAppData,
-        FOLDERID_SendTo, FOLDERID_StartMenu, FOLDERID_Startup, FOLDERID_System, FOLDERID_Templates,
-        FOLDERID_Videos, FOLDERID_Windows,
+        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Favorites,
+        FOLDERID_Fonts, FOLDERID_LocalAppData, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile,
+        FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Public,
+        FOLDERID_PublicDesktop, FOLDERID_PublicDocuments, FOLDERID_PublicDownloads,
+        FOLDERID_Recent, FOLDERID_RoamingAppData, FOLDERID_SendTo, FOLDERID_StartMenu,
+        FOLDERID_Startup, FOLDERID_System, FOLDERID_Templates, FOLDERID_Videos, FOLDERID_Windows,
     };
 
     let guid = match name.to_ascii_lowercase().as_str() {
@@ -370,7 +370,11 @@ mod tests {
         );
         assert_eq!(expand_path("%RecycleBin%"), "%RecycleBin%");
         assert_eq!(expand_path("%ThisPC%"), "%ThisPC%");
-        assert!(expand_path("%APPDATA%").to_ascii_lowercase().contains(r"\appdata\roaming"));
+        assert!(
+            expand_path("%APPDATA%")
+                .to_ascii_lowercase()
+                .contains(r"\appdata\roaming")
+        );
         let desktop = expand_path("%Desktop%");
         assert!(!desktop.contains('%'));
         assert!(desktop.to_ascii_lowercase().ends_with(r"\desktop"));

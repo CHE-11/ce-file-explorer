@@ -16,6 +16,7 @@ import { SettingsDialog } from "../components/Dialogs/Settings/SettingsDialog";
 import { UpdateDialog } from "../components/Dialogs/UpdateDialog";
 import { ContextMenu } from "../components/Explorer/ContextMenu";
 import { DragLayer } from "../components/Explorer/DragLayer";
+import { TransferPopup } from "../components/Explorer/TransferPopup";
 import { NavSidebar } from "../components/Explorer/NavSidebar";
 import { focusPane, requestPaneFind } from "../components/Explorer/Pane";
 import { PaneGroup } from "../components/Explorer/PaneGroup";
@@ -358,6 +359,7 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
       <ExplorerEffects />
       <ContextMenu />
       <DragLayer />
+      <TransferPopup />
       <ConfirmDialog />
       <PasteUrlDialog />
       <NewItemHotkeys />

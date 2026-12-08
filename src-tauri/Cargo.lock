@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "ce-file-explorer"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "base64 0.22.1",
  "clipboard-win",
@@ -458,6 +458,7 @@ dependencies = [
  "tauri-plugin-store",
  "tauri-plugin-updater",
  "windows 0.61.3",
+ "windows-core 0.61.2",
 ]
 
 [[package]]

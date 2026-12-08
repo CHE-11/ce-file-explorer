@@ -1,5 +1,5 @@
-//! Copy and move go through `IFileOperation`, so Windows shows its own progress
-//! dialog, asks about name conflicts, and records the operation for undo.
+//! Copy and move go through `IFileOperation`, so Windows asks about name
+//! conflicts and records the operation for undo. Progress is drawn in the app.
 
 use serde::Serialize;
 
@@ -228,7 +228,12 @@ fn saved_media_path(folder: &str, stdout: &str, stderr: &str) -> Option<String> 
             found = Some(rest.trim().trim_matches('"').to_string());
         }
         if let Some(rest) = line.split("Merging formats into").nth(1) {
-            found = Some(rest.trim().trim_matches('"').trim_end_matches('.').to_string());
+            found = Some(
+                rest.trim()
+                    .trim_matches('"')
+                    .trim_end_matches('.')
+                    .to_string(),
+            );
         }
     }
     let name = found?;
@@ -349,94 +354,34 @@ fn plan(sources: &[String], dest: &str, kind: Transfer) -> Result<Vec<String>, S
 
 #[cfg(windows)]
 pub fn transfer(
+    app: &tauri::AppHandle,
     sources: &[String],
     dest: &str,
     kind: Transfer,
     owner: Option<isize>,
 ) -> Result<OpResult, String> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
-    use windows::Win32::UI::Shell::{
-        FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FOF_RENAMEONCOLLISION,
-        FOFX_ADDUNDORECORD, FOFX_NOMINIMIZEBOX, FileOperation, IFileOperation, IShellItem,
-        SHCreateItemFromParsingName,
-    };
-    use windows::core::PCWSTR;
-
     let sources = plan(sources, dest, kind)?;
     let dest = normalize_path(dest);
     if sources.is_empty() {
         return Ok(OpResult::default());
     }
     // Copying into the folder an item already lives in makes "name - Copy".
-    let into_own_folder = sources
+    let rename_on_collision = sources
         .iter()
         .any(|source| parent_of(source).is_some_and(|parent| same_path(&parent, &dest)));
-
-    crate::com::with_com(|| unsafe {
-        let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)
-            .map_err(|error| format!("Windows couldn't start the operation: {error}"))?;
-        let mut flags: FILEOPERATION_FLAGS =
-            FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | FOFX_ADDUNDORECORD | FOFX_NOMINIMIZEBOX;
-        if into_own_folder {
-            flags |= FOF_RENAMEONCOLLISION;
-        }
-        operation
-            .SetOperationFlags(flags)
-            .map_err(|error| error.message().to_string())?;
-        if let Some(hwnd) = owner {
-            let _ = operation.SetOwnerWindow(HWND(hwnd as *mut _));
-        }
-        let dest_wide = crate::storage::wide(&dest);
-        let target: IShellItem = SHCreateItemFromParsingName(PCWSTR(dest_wide.as_ptr()), None)
-            .map_err(|_| format!("{dest} is not a folder Windows can open."))?;
-        let mut queued = 0usize;
-        let mut missing = Vec::new();
-        for source in &sources {
-            let wide = crate::storage::wide(source);
-            let item: Result<IShellItem, _> =
-                SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None);
-            let Ok(item) = item else {
-                missing.push(name_of(source).to_string());
-                continue;
-            };
-            let queued_ok = match kind {
-                Transfer::Copy => operation.CopyItem(&item, &target, PCWSTR::null(), None),
-                Transfer::Move => operation.MoveItem(&item, &target, PCWSTR::null(), None),
-            };
-            if queued_ok.is_ok() {
-                queued += 1;
-            }
-        }
-        if queued == 0 {
-            return Err(if missing.is_empty() {
-                "Nothing could be queued.".to_string()
-            } else {
-                format!("Couldn't find {}.", missing.join(", "))
-            });
-        }
-        let performed = operation.PerformOperations();
-        let aborted = operation
-            .GetAnyOperationsAborted()
-            .map(|value| value.as_bool())
-            .unwrap_or(false);
-        if let Err(error) = performed {
-            // Cancelling from the progress dialog reports an error too.
-            if !aborted {
-                return Err(error.message().to_string());
-            }
-        }
-        let created = sources
-            .iter()
-            .map(|source| walk::join(&dest, name_of(source)))
-            .filter(|path| walk::stat(path).is_some())
-            .collect();
-        Ok(OpResult { created, aborted })
-    })?
+    super::progress::perform(
+        app,
+        &sources,
+        &dest,
+        kind == Transfer::Copy,
+        rename_on_collision,
+        owner,
+    )
 }
 
 #[cfg(not(windows))]
 pub fn transfer(
+    _app: &tauri::AppHandle,
     _sources: &[String],
     _dest: &str,
     _kind: Transfer,

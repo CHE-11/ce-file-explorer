@@ -10,6 +10,7 @@ import type {
   KnownFolder,
   OpResult,
   TextPreview,
+  TransferProgress,
 } from "../../../types/explorer";
 
 export function listDir(path: string) {
@@ -38,6 +39,14 @@ export function copyPaths(paths: string[], dest: string) {
 
 export function movePaths(paths: string[], dest: string) {
   return invoke<OpResult>("fs_move", { paths, dest });
+}
+
+export function cancelTransfer() {
+  return invoke<void>("fs_transfer_cancel");
+}
+
+export function onTransferProgress(handler: (progress: TransferProgress) => void) {
+  return listen<TransferProgress>("transfer-progress", (event) => handler(event.payload));
 }
 
 export function renamePath(path: string, name: string) {

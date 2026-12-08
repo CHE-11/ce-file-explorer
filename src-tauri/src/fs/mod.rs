@@ -6,6 +6,7 @@ pub mod icons;
 pub mod list;
 pub mod ops;
 pub mod preview;
+pub mod progress;
 pub mod shell;
 pub mod watch;
 
@@ -94,7 +95,7 @@ pub async fn fs_copy(
     dest: String,
 ) -> Result<ops::OpResult, String> {
     let owner = owner(&app);
-    blocking(move || ops::transfer(&paths, &dest, ops::Transfer::Copy, owner)).await
+    blocking(move || ops::transfer(&app, &paths, &dest, ops::Transfer::Copy, owner)).await
 }
 
 #[tauri::command]
@@ -104,7 +105,12 @@ pub async fn fs_move(
     dest: String,
 ) -> Result<ops::OpResult, String> {
     let owner = owner(&app);
-    blocking(move || ops::transfer(&paths, &dest, ops::Transfer::Move, owner)).await
+    blocking(move || ops::transfer(&app, &paths, &dest, ops::Transfer::Move, owner)).await
+}
+
+#[tauri::command]
+pub fn fs_transfer_cancel() {
+    progress::cancel();
 }
 
 #[tauri::command]
@@ -163,7 +169,11 @@ pub async fn fs_copy_as(source: String, parent: String, name: String) -> Result<
 }
 
 #[tauri::command]
-pub async fn fs_create_shortcut(parent: String, name: String, target: String) -> Result<String, String> {
+pub async fn fs_create_shortcut(
+    parent: String,
+    name: String,
+    target: String,
+) -> Result<String, String> {
     blocking(move || ops::create_shortcut(&parent, &name, &target)).await
 }
 

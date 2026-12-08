@@ -1,6 +1,6 @@
 [package]
 name = "ce-file-explorer"
-version = "1.0.2"
+version = "1.0.3"
 description = "Dual-pane file explorer for Windows"
 authors = ["you"]
 edition = "2024"
@@ -33,6 +33,7 @@ tauri-plugin-updater = "2"
 clipboard-win = "5.4.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tauri-plugin-single-instance = "2"
+windows-core = "0.61.2"
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",

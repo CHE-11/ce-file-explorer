@@ -216,6 +216,7 @@ pub fn run() {
             fs::fs_exists,
             fs::fs_copy,
             fs::fs_move,
+            fs::fs_transfer_cancel,
             fs::fs_rename,
             fs::fs_delete,
             fs::fs_create_folder,

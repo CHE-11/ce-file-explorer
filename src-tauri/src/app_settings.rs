@@ -111,7 +111,15 @@ html[data-theme][data-mode=\"light\"] {
 */
 ";
 const COLOR_MODES: &[&str] = &["dark", "light", "system"];
-const VIEWS: &[&str] = &["name-only", "details", "detailed", "thumbs-details", "adaptive", "grid", "powershell"];
+const VIEWS: &[&str] = &[
+    "name-only",
+    "details",
+    "detailed",
+    "thumbs-details",
+    "adaptive",
+    "grid",
+    "powershell",
+];
 const DEFAULT_VIEW: &str = "details";
 const PREVIEW_PLACEMENTS: &[&str] = &["side", "bottom"];
 const DEFAULT_PREVIEW_PLACEMENT: &str = "side";
@@ -186,11 +194,7 @@ fn favorite_label(path: &str) -> String {
     if token.eq_ignore_ascii_case("%RecycleBin%") {
         return "Recycle Bin".into();
     }
-    token
-        .rsplit('\\')
-        .next()
-        .unwrap_or(path)
-        .to_string()
+    token.rsplit('\\').next().unwrap_or(path).to_string()
 }
 
 /// Removes the old built-in Places group. Folders saved in it stay with the first remaining group.
@@ -486,7 +490,14 @@ impl Default for ExplorerFile {
     }
 }
 
-const DETAIL_COLUMNS: &[&str] = &["extension", "size", "age", "modified", "created", "attributes"];
+const DETAIL_COLUMNS: &[&str] = &[
+    "extension",
+    "size",
+    "age",
+    "modified",
+    "created",
+    "attributes",
+];
 
 /// Drops Name, duplicates, and column ids this build does not draw. `None` stays missing.
 fn normalize_hidden_columns(columns: Option<Vec<String>>) -> Option<Vec<String>> {
@@ -495,7 +506,10 @@ fn normalize_hidden_columns(columns: Option<Vec<String>>) -> Option<Vec<String>>
     let mut next = Vec::new();
     for column in columns {
         let column = column.trim().to_ascii_lowercase();
-        if column == "name" || !DETAIL_COLUMNS.contains(&column.as_str()) || !seen.insert(column.clone()) {
+        if column == "name"
+            || !DETAIL_COLUMNS.contains(&column.as_str())
+            || !seen.insert(column.clone())
+        {
             continue;
         }
         next.push(column);
@@ -1565,7 +1579,8 @@ mod tests {
 
     #[test]
     fn close_tab_on_double_click_can_be_turned_off() {
-        let file: ExplorerFile = serde_json::from_str(r#"{"closeTabOnDoubleClick":false}"#).unwrap();
+        let file: ExplorerFile =
+            serde_json::from_str(r#"{"closeTabOnDoubleClick":false}"#).unwrap();
         assert!(!file.close_tab_on_double_click);
     }
 
@@ -1613,12 +1628,15 @@ mod tests {
     fn hidden_columns_are_optional_and_unknown_ones_are_dropped() {
         let older: ExplorerFile = serde_json::from_str(r#"{"showHidden":true}"#).unwrap();
         assert!(older.hidden_columns.is_none());
-        assert!(!serde_json::to_string(&ExplorerFile::default()).unwrap().contains("hiddenColumns"));
+        assert!(
+            !serde_json::to_string(&ExplorerFile::default())
+                .unwrap()
+                .contains("hiddenColumns")
+        );
 
-        let mut chosen: ExplorerFile = serde_json::from_str(
-            r#"{"hiddenColumns":["Size","name","nope","size","attributes"]}"#,
-        )
-        .unwrap();
+        let mut chosen: ExplorerFile =
+            serde_json::from_str(r#"{"hiddenColumns":["Size","name","nope","size","attributes"]}"#)
+                .unwrap();
         chosen.normalize();
         assert_eq!(
             chosen.hidden_columns,
@@ -1630,7 +1648,11 @@ mod tests {
         let mut shown = ExplorerFile::default();
         shown.hidden_columns = Some(Vec::new());
         shown.normalize();
-        assert!(serde_json::to_string(&shown).unwrap().contains("\"hiddenColumns\":[]"));
+        assert!(
+            serde_json::to_string(&shown)
+                .unwrap()
+                .contains("\"hiddenColumns\":[]")
+        );
     }
 
     #[test]
@@ -1679,7 +1701,11 @@ mod tests {
         file.preview_placement = "bottom".into();
         file.normalize();
         assert_eq!(file.preview_placement, "bottom");
-        assert!(file.favorite_groups.iter().all(|group| group.id != "places"));
+        assert!(
+            file.favorite_groups
+                .iter()
+                .all(|group| group.id != "places")
+        );
         let custom = file
             .favorite_groups
             .iter()

@@ -41,6 +41,26 @@ export type OpResult = {
   aborted: boolean;
 };
 
+export type TransferPhase = "measuring" | "running" | "done";
+
+/** Copy or move progress, including the write speed for the chart. */
+export type TransferProgress = {
+  id: number;
+  phase: TransferPhase;
+  kind: "copy" | "move";
+  dest: string;
+  current: string;
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  bytesPerSecond: number;
+  /** 0 to 1. Used when the byte total is still unknown. */
+  fraction: number;
+  aborted: boolean;
+  failed: boolean;
+};
+
 export type IconResult = {
   key: string;
   data: string | null;
