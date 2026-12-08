@@ -1,12 +1,13 @@
 {
   "name": "ce-file-explorer",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "scripts": {
     "dev": "pnpm --dir frontend dev",
     "build": "pnpm --dir frontend build",
     "version:bump": "node scripts/bump-version.mjs",
     "build:exe": "node scripts/build-exe.mjs",
+    "publish:exe": "node scripts/publish-exe.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {
