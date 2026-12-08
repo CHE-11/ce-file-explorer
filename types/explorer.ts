@@ -142,6 +142,7 @@ export type ExplorerSession = {
   /** The bottom preview of each pane is folded down to its title bar. */
   previewCollapsed: boolean[];
   columnWidths: Partial<Record<ColumnId, number>>;
+  /** The same column list as settings, kept here so this computer still has it. */
   hiddenColumns: ColumnId[];
   /** Details list layout from the file view designer. */
   detailsLayout: DetailsLayout;

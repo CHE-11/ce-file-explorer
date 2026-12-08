@@ -127,6 +127,9 @@ pub struct FavoriteItem {
     pub id: String,
     pub label: String,
     pub path: String,
+    /// Sidebar icon id, such as `folder-sky`. Empty keeps the Windows icon.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
 }
 
 impl Default for FavoriteItem {
@@ -135,6 +138,7 @@ impl Default for FavoriteItem {
             id: String::new(),
             label: String::new(),
             path: String::new(),
+            icon: String::new(),
         }
     }
 }
@@ -157,6 +161,20 @@ impl Default for FavoriteGroup {
             items: Vec::new(),
         }
     }
+}
+
+/// A saved sidebar icon id. Anything else falls back to the Windows icon.
+fn favorite_icon(icon: &str) -> String {
+    let icon = icon.trim().to_ascii_lowercase();
+    if icon.is_empty()
+        || icon.len() > 32
+        || !icon
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+    {
+        return String::new();
+    }
+    icon
 }
 
 /// Name used when an alias was saved without one. Places keep their titles.
@@ -234,6 +252,9 @@ pub struct ExplorerFile {
     pub context_menu: Vec<ContextMenuEntry>,
     /// One right-click menu per kind of target. An empty list keeps that built-in menu.
     pub context_menus: ContextMenus,
+    /// Columns hidden in the details list. Missing on an older file; the session's list is copied once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_columns: Option<Vec<String>>,
 }
 
 /// Right-click menus keyed by what was right-clicked.
@@ -460,8 +481,26 @@ impl Default for ExplorerFile {
             close_tab_on_double_click: true,
             context_menu: Vec::new(),
             context_menus: ContextMenus::default(),
+            hidden_columns: None,
         }
     }
+}
+
+const DETAIL_COLUMNS: &[&str] = &["extension", "size", "age", "modified", "created", "attributes"];
+
+/// Drops Name, duplicates, and column ids this build does not draw. `None` stays missing.
+fn normalize_hidden_columns(columns: Option<Vec<String>>) -> Option<Vec<String>> {
+    let columns = columns?;
+    let mut seen = std::collections::HashSet::new();
+    let mut next = Vec::new();
+    for column in columns {
+        let column = column.trim().to_ascii_lowercase();
+        if column == "name" || !DETAIL_COLUMNS.contains(&column.as_str()) || !seen.insert(column.clone()) {
+            continue;
+        }
+        next.push(column);
+    }
+    Some(next)
 }
 
 impl ExplorerFile {
@@ -506,6 +545,7 @@ impl ExplorerFile {
                 if item.label.is_empty() {
                     item.label = favorite_label(&item.path);
                 }
+                item.icon = favorite_icon(&item.icon);
             }
         }
         self.favorite_groups
@@ -521,6 +561,7 @@ impl ExplorerFile {
         for (rows, _) in self.context_menus.modes_mut() {
             normalize_context_rows(rows);
         }
+        self.hidden_columns = normalize_hidden_columns(self.hidden_columns.take());
     }
 }
 
@@ -534,6 +575,7 @@ pub struct AppSettings {
     pub font_zoom: u32,
     pub density: String,
     pub explorer_density: String,
+    pub explorer_zoom: u32,
     pub font_family: String,
     pub sidebar_zoom: u32,
     pub sidebar_density: String,
@@ -549,6 +591,7 @@ pub struct AppSettingsPatch {
     pub font_zoom: Option<u32>,
     pub density: Option<String>,
     pub explorer_density: Option<String>,
+    pub explorer_zoom: Option<u32>,
     pub font_family: Option<String>,
     pub sidebar_zoom: Option<u32>,
     pub sidebar_density: Option<String>,
@@ -563,6 +606,9 @@ struct PortableFile {
     /// Empty when an older file has no explorer spacing. Normalize copies `density`.
     #[serde(default)]
     explorer_density: String,
+    /// 0 when an older file has no explorer text size. Normalize copies `font_zoom`.
+    #[serde(default)]
+    explorer_zoom: u32,
     font_family: String,
     #[serde(default = "default_group_spacing")]
     sidebar_group_spacing: u32,
@@ -580,6 +626,7 @@ impl Default for PortableFile {
             font_zoom: DEFAULT_ZOOM,
             density: DEFAULT_DENSITY.to_string(),
             explorer_density: DEFAULT_DENSITY.to_string(),
+            explorer_zoom: DEFAULT_ZOOM,
             font_family: DEFAULT_FONT_FAMILY.to_string(),
             sidebar_group_spacing: DEFAULT_GROUP_SPACING,
             sidebar_zoom: DEFAULT_ZOOM,
@@ -630,6 +677,7 @@ pub struct Appearance {
     pub font_zoom: u32,
     pub density: String,
     pub explorer_density: String,
+    pub explorer_zoom: u32,
     pub font_family: String,
     pub sidebar_zoom: u32,
     pub sidebar_density: String,
@@ -643,6 +691,7 @@ impl Appearance {
         file.font_zoom = self.font_zoom;
         file.density = self.density;
         file.explorer_density = self.explorer_density;
+        file.explorer_zoom = self.explorer_zoom;
         file.font_family = self.font_family;
         file.sidebar_zoom = self.sidebar_zoom;
         file.sidebar_density = self.sidebar_density;
@@ -721,6 +770,7 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
     if patch.font_zoom.is_none()
         && patch.density.is_none()
         && patch.explorer_density.is_none()
+        && patch.explorer_zoom.is_none()
         && patch.font_family.is_none()
         && patch.sidebar_zoom.is_none()
         && patch.sidebar_density.is_none()
@@ -733,6 +783,7 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         let zoom = patch.font_zoom.map(clamp_zoom);
         let density = patch.density.as_deref().map(normalize_density);
         let explorer_density = patch.explorer_density.as_deref().map(normalize_density);
+        let explorer_zoom = patch.explorer_zoom.map(clamp_zoom);
         let font_family = patch.font_family.as_deref().map(normalize_font_family);
         let sidebar_zoom = patch.sidebar_zoom.map(clamp_zoom);
         let sidebar_density = patch.sidebar_density.as_deref().map(normalize_density);
@@ -746,6 +797,9 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
             }
             if let Some(explorer_density) = explorer_density {
                 write_local_value(app, "explorerDensity", json!(explorer_density))?;
+            }
+            if let Some(explorer_zoom) = explorer_zoom {
+                write_local_value(app, "explorerZoom", json!(explorer_zoom))?;
             }
             if let Some(font_family) = font_family {
                 write_local_value(app, "fontFamily", json!(font_family))?;
@@ -771,6 +825,9 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         }
         if let Some(explorer_density) = explorer_density {
             file.explorer_density = explorer_density;
+        }
+        if let Some(explorer_zoom) = explorer_zoom {
+            file.explorer_zoom = explorer_zoom;
         }
         if let Some(font_family) = font_family {
             file.font_family = font_family;
@@ -877,6 +934,7 @@ fn view_of(loaded: &Loaded) -> AppSettings {
         font_zoom: file.font_zoom,
         density: file.density.clone(),
         explorer_density: file.explorer_density.clone(),
+        explorer_zoom: file.explorer_zoom,
         font_family: file.font_family.clone(),
         sidebar_zoom: file.sidebar_zoom,
         sidebar_density: file.sidebar_density.clone(),
@@ -896,6 +954,7 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
         font_zoom: json_u32(section("fontZoom")).unwrap_or(DEFAULT_ZOOM),
         density: json_string(section("density")).unwrap_or_else(|| DEFAULT_DENSITY.to_string()),
         explorer_density: json_string(section("explorerDensity")).unwrap_or_default(),
+        explorer_zoom: json_u32(section("explorerZoom")).unwrap_or(0),
         font_family: json_string(section("fontFamily"))
             .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_string()),
         sidebar_zoom: json_u32(section("sidebarZoom")).unwrap_or(DEFAULT_ZOOM),
@@ -925,6 +984,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("fontZoom", json!(file.font_zoom));
     store.set("density", json!(file.density));
     store.set("explorerDensity", json!(file.explorer_density));
+    store.set("explorerZoom", json!(file.explorer_zoom));
     store.set("fontFamily", json!(file.font_family));
     store.set("sidebarZoom", json!(file.sidebar_zoom));
     store.set("sidebarDensity", json!(file.sidebar_density));
@@ -1081,6 +1141,10 @@ impl PortableFile {
             self.explorer_density = self.density.clone();
         }
         self.explorer_density = normalize_density(&self.explorer_density);
+        if self.explorer_zoom == 0 {
+            self.explorer_zoom = self.font_zoom;
+        }
+        self.explorer_zoom = clamp_zoom(self.explorer_zoom);
         self.font_family = normalize_font_family(&self.font_family);
         self.sidebar_zoom = clamp_zoom(self.sidebar_zoom);
         self.sidebar_density = normalize_density(&self.sidebar_density);
@@ -1301,6 +1365,21 @@ mod tests {
     }
 
     #[test]
+    fn explorer_zoom_matches_app_text_when_an_older_file_omits_it() {
+        let file = serde_json::from_str::<PortableFile>(r#"{"fontZoom":130}"#)
+            .unwrap()
+            .normalize();
+        assert_eq!(file.font_zoom, 130);
+        assert_eq!(file.explorer_zoom, 130);
+
+        let kept = serde_json::from_str::<PortableFile>(r#"{"fontZoom":130,"explorerZoom":80}"#)
+            .unwrap()
+            .normalize();
+        assert_eq!(kept.font_zoom, 130);
+        assert_eq!(kept.explorer_zoom, 80);
+    }
+
+    #[test]
     fn folder_paths_ignore_case_and_a_trailing_slash() {
         assert!(same_folder(r"C:\Settings", r"c:\settings\"));
         assert!(same_folder(r"\\server\share\app", r"\\server\share\app\"));
@@ -1364,6 +1443,7 @@ mod tests {
 
         let loaded: PortableFile = super::read_portable_file(&path).unwrap().normalize();
         assert_eq!(loaded.font_zoom, 130);
+        assert_eq!(loaded.explorer_zoom, 130);
         assert_eq!(loaded.density, "100");
         assert_eq!(loaded.theme, "zinc");
         assert_eq!(loaded.explorer, ExplorerFile::default());
@@ -1383,6 +1463,7 @@ mod tests {
                 id: "repos".into(),
                 label: String::new(),
                 path: r"C:\Repos\".into(),
+                icon: String::new(),
             }],
         });
         next.deep_search.ignore = "node_modules/\r\n*.log".into();
@@ -1398,6 +1479,8 @@ mod tests {
         assert_eq!(saved.explorer.favorite_groups[0].items[0].label, "Repos");
         assert_eq!(saved.deep_search.ignore, "node_modules/\n*.log");
         let raw = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(saved.explorer_zoom, 130);
+        assert!(raw.contains("\"explorerZoom\""));
         assert!(raw.contains("\"explorer\""));
         assert!(raw.contains("\"favoriteGroups\""));
         assert!(!raw.contains("toolbarLabels"));
@@ -1487,6 +1570,70 @@ mod tests {
     }
 
     #[test]
+    fn favorite_icon_is_optional_and_a_bad_one_is_cleared() {
+        let item: FavoriteItem =
+            serde_json::from_str(r#"{"id":"a","label":"Repos","path":"C:\\Repos"}"#).unwrap();
+        assert_eq!(item.icon, "");
+        let kept: FavoriteItem = serde_json::from_str(
+            r#"{"id":"a","label":"Repos","path":"C:\\Repos","icon":"folder-sky"}"#,
+        )
+        .unwrap();
+        assert_eq!(kept.icon, "folder-sky");
+
+        let mut file = ExplorerFile::default();
+        file.favorite_groups.push(FavoriteGroup {
+            id: "g".into(),
+            name: "Aliases".into(),
+            collapsed: false,
+            items: vec![
+                FavoriteItem {
+                    id: "a".into(),
+                    label: "Repos".into(),
+                    path: r"C:\Repos".into(),
+                    icon: "  Folder-Sky  ".into(),
+                },
+                FavoriteItem {
+                    id: "b".into(),
+                    label: "Bad".into(),
+                    path: r"C:\Bad".into(),
+                    icon: "../nope".into(),
+                },
+            ],
+        });
+        file.normalize();
+        assert_eq!(file.favorite_groups[0].items[0].icon, "folder-sky");
+        assert_eq!(file.favorite_groups[0].items[1].icon, "");
+        let plain = serde_json::to_string(&file.favorite_groups[0].items[1]).unwrap();
+        assert!(!plain.contains("icon"));
+        let colored = serde_json::to_string(&file.favorite_groups[0].items[0]).unwrap();
+        assert!(colored.contains("\"icon\":\"folder-sky\""));
+    }
+
+    #[test]
+    fn hidden_columns_are_optional_and_unknown_ones_are_dropped() {
+        let older: ExplorerFile = serde_json::from_str(r#"{"showHidden":true}"#).unwrap();
+        assert!(older.hidden_columns.is_none());
+        assert!(!serde_json::to_string(&ExplorerFile::default()).unwrap().contains("hiddenColumns"));
+
+        let mut chosen: ExplorerFile = serde_json::from_str(
+            r#"{"hiddenColumns":["Size","name","nope","size","attributes"]}"#,
+        )
+        .unwrap();
+        chosen.normalize();
+        assert_eq!(
+            chosen.hidden_columns,
+            Some(vec!["size".to_string(), "attributes".to_string()])
+        );
+        let raw = serde_json::to_string(&chosen).unwrap();
+        assert!(raw.contains("\"hiddenColumns\":[\"size\",\"attributes\"]"));
+
+        let mut shown = ExplorerFile::default();
+        shown.hidden_columns = Some(Vec::new());
+        shown.normalize();
+        assert!(serde_json::to_string(&shown).unwrap().contains("\"hiddenColumns\":[]"));
+    }
+
+    #[test]
     fn bad_explorer_values_fall_back() {
         let mut file = ExplorerFile {
             default_view: "tiles".into(),
@@ -1502,16 +1649,19 @@ mod tests {
                             id: "x".into(),
                             label: "One".into(),
                             path: r"C:\One".into(),
+                            icon: String::new(),
                         },
                         FavoriteItem {
                             id: "x".into(),
                             label: "Two".into(),
                             path: r"C:\Two".into(),
+                            icon: String::new(),
                         },
                         FavoriteItem {
                             id: "y".into(),
                             label: "Empty".into(),
                             path: "  ".into(),
+                            icon: String::new(),
                         },
                     ],
                 },

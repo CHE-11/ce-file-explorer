@@ -2,6 +2,7 @@ import { useDragSession } from "../../lib/drag";
 import { plural } from "../../lib/format";
 import { nameOf } from "../../lib/paths";
 import { FileIcon } from "./FileIcon";
+import { SidebarGlyph } from "./SidebarGlyph";
 
 /** The badge that follows the pointer while files are dragged inside the window. */
 export function DragLayer() {
@@ -27,7 +28,9 @@ export function DragLayer() {
       style={{ transform: `translate(${session.x + 14}px, ${session.y + 10}px)` }}
       className="pointer-events-none fixed top-0 left-0 z-[60] flex max-w-72 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900/95 px-2 py-1 text-xs text-zinc-200 shadow-xl"
     >
-      {session.iconKey ? <FileIcon id="drag-layer-icon" iconKey={session.iconKey} isDir={session.folders} /> : null}
+      <SidebarGlyph id="drag-layer-icon" icon={session.glyph ?? undefined}>
+        {session.iconKey ? <FileIcon id="drag-layer-icon" iconKey={session.iconKey} isDir={session.folders} /> : null}
+      </SidebarGlyph>
       <span id="drag-layer-count" className="shrink-0 tabular-nums">
         {session.group ? session.group.name : session.paths.length === 1 ? nameOf(session.paths[0]) : plural(session.paths.length, "item")}
       </span>

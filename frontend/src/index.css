@@ -55,6 +55,7 @@
   --font-scale: 1;
   --density: 1;
   --explorer-density: 1;
+  --explorer-font-scale: 1;
   --sidebar-font-scale: 1;
   --sidebar-density: 1;
   --app-font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
@@ -453,8 +454,9 @@ body {
 }
 
 .folder-view {
+  zoom: calc(var(--explorer-font-scale, 1) / var(--font-scale, 1));
   --density: var(--explorer-density, 1);
-  --spacing: calc(0.25rem / var(--font-scale, 1) * var(--density));
+  --spacing: calc(0.25rem / var(--explorer-font-scale, 1) * var(--density));
 }
 
 #app-sidebar {

@@ -1,5 +1,6 @@
 import type { ExplorerSettings, FavoriteGroup } from "../../../types/app";
 import { normalizeContextMenus } from "./context-menu";
+import { normalizeFavoriteIcons } from "./sidebar-icons";
 
 const PLACES_GROUP_ID = "places";
 
@@ -38,7 +39,7 @@ export function groupIndex(groups: FavoriteGroup[], groupId?: string | null) {
 }
 
 export function normalizeExplorerSettings(settings: ExplorerSettings): ExplorerSettings {
-  const favoriteGroups = withoutPlacesGroup(settings.favoriteGroups ?? []);
+  const favoriteGroups = normalizeFavoriteIcons(withoutPlacesGroup(settings.favoriteGroups ?? []));
   const contextMenus = normalizeContextMenus(settings.contextMenus, settings.contextMenu);
   const closeTabOnDoubleClick = settings.closeTabOnDoubleClick ?? true;
   if (favoriteGroups === settings.favoriteGroups && contextMenus === settings.contextMenus && settings.contextMenu === undefined && closeTabOnDoubleClick === settings.closeTabOnDoubleClick) {

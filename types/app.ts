@@ -1,7 +1,11 @@
+import type { ColumnId } from "./explorer";
+
 export type FavoriteItem = {
   id: string;
   label: string;
   path: string;
+  /** A sidebar icon id. Omitted keeps the Windows icon for this folder. */
+  icon?: string;
 };
 
 export type FavoriteGroup = {
@@ -60,6 +64,11 @@ export type ExplorerSettings = {
   contextMenu?: ContextMenuEntry[];
   /** Custom right-click menus by mode. An empty list keeps that built-in menu. */
   contextMenus: ContextMenus;
+  /**
+   * Columns hidden in the details list. Name cannot be hidden.
+   * Omitted on an older file; the list saved with the session is copied once.
+   */
+  hiddenColumns?: ColumnId[];
 };
 
 /** Whether this copy opens folders and drives for the current Windows account. */
@@ -86,6 +95,8 @@ export type AppSettings = {
   fontZoom: number;
   density: string;
   explorerDensity: string;
+  /** Text size for the file list and thumbnail view. An older file omits this and matches `fontZoom`. */
+  explorerZoom: number;
   fontFamily: string;
   sidebarZoom: number;
   sidebarDensity: string;

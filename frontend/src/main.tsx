@@ -4,7 +4,7 @@ import { applyAppearance, readAppearance } from "./lib/appearance";
 import { applyDensity, applyExplorerDensity, applyGroupSpacing, applySidebarDensity, readDensity, readExplorerDensity, readGroupSpacing, readSidebarDensity } from "./lib/density";
 import { installDevConsole } from "./lib/dev-feedback";
 import { applyFontFamily, readFontFamily } from "./lib/font-family";
-import { applySidebarZoom, applyZoom, readSidebarZoom, readZoom } from "./lib/zoom";
+import { applyExplorerZoom, applySidebarZoom, applyZoom, readExplorerZoom, readSidebarZoom, readZoom } from "./lib/zoom";
 import { ExplorerPage } from "./pages/Explorer.page";
 import "./index.css";
 
@@ -19,6 +19,7 @@ applyExplorerDensity(readExplorerDensity());
 applySidebarDensity(readSidebarDensity());
 applyGroupSpacing(readGroupSpacing());
 applyZoom(readZoom());
+applyExplorerZoom(readExplorerZoom());
 applySidebarZoom(readSidebarZoom());
 applyFontFamily(readFontFamily());
 installNoInputSuggestions();

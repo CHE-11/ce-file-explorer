@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Check,
+  ChevronRight,
   ClipboardCopy,
   ClipboardPaste,
   Copy,
@@ -19,6 +20,7 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
+  Palette,
   PanelRight,
   Pencil,
   PencilRuler,
@@ -39,6 +41,7 @@ import { cn } from "../../lib/cn";
 import { isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
 import { shellRunProgram, shellRunScript } from "../../lib/shell-client";
 import { focusPane } from "./Pane";
+import { SidebarIconMenu } from "./SidebarIconMenu";
 
 type Item =
   | {
@@ -49,6 +52,8 @@ type Item =
       shortcut?: string;
       checked?: boolean;
       danger?: boolean;
+      /** Opens another page of this menu instead of running. */
+      submenu?: "icons";
       run: () => void;
     }
   | { kind: "separator"; id: string };
@@ -90,6 +95,8 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
   const { state, dispatch } = useExplorer();
   const actions = useExplorerActions();
   const panel = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<"menu" | "icons">("menu");
+  const [page, setPage] = useState<"menu" | "icons">("menu");
   const [position, setPosition] = useState({ left: menu.x, top: menu.y });
 
   useLayoutEffect(() => {
@@ -102,8 +109,16 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
       left: Math.max(4, Math.min(menu.x, window.innerWidth - rect.width - 4)),
       top: Math.max(4, Math.min(menu.y, window.innerHeight - rect.height - 4)),
     });
-    element.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-  }, [menu.x, menu.y]);
+    const previous = pageRef.current;
+    pageRef.current = page;
+    const focus =
+      page === "icons"
+        ? (element.querySelector<HTMLButtonElement>("[aria-checked='true']") ?? element.querySelector<HTMLButtonElement>("button"))
+        : previous === "icons"
+          ? element.querySelector<HTMLButtonElement>("#context-menu-fav-icon")
+          : element.querySelector<HTMLButtonElement>("button");
+    focus?.focus({ preventScroll: true });
+  }, [menu.x, menu.y, page]);
 
   useEffect(() => {
     const onPointer = (event: PointerEvent) => {
@@ -114,6 +129,10 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        if (pageRef.current === "icons") {
+          setPage("menu");
+          return;
+        }
         close();
         focusPane(menu.pane);
       }
@@ -140,6 +159,14 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
       const step = event.key === "ArrowDown" ? 1 : -1;
       buttons[(index + step + buttons.length) % buttons.length]?.focus();
     }
+    if (event.key === "ArrowRight" && page === "menu" && document.activeElement?.id === "context-menu-fav-icon") {
+      event.preventDefault();
+      setPage("icons");
+    }
+    if (event.key === "ArrowLeft" && page === "icons") {
+      event.preventDefault();
+      setPage("menu");
+    }
   };
 
   return (
@@ -152,48 +179,74 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
       onContextMenu={(event) => event.preventDefault()}
       className="fixed z-50 max-h-[90vh] min-w-56 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm shadow-2xl select-none"
     >
-      {items.map((entry, index) => {
-        if (entry.kind === "separator") {
-          return index === 0 || items[index - 1]?.kind === "separator" ? null : (
-            <div id={`context-menu-${entry.id}`} key={entry.id} role="separator" className="my-1 h-px bg-zinc-800" />
-          );
-        }
-        const Icon = entry.icon;
-        return (
-          <button
-            id={`context-menu-${entry.id}`}
-            key={entry.id}
-            type="button"
-            role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
-            aria-checked={entry.checked}
-            onClick={() => {
-              close();
-              focusPane(menu.pane);
-              entry.run();
-            }}
-            className={cn(
-              "flex w-full items-center gap-2 px-3 py-1 text-left outline-none hover:bg-zinc-800 focus:bg-zinc-800",
-              entry.danger ? "text-red-300" : "text-zinc-200",
-            )}
-          >
-            <span id={`context-menu-${entry.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
-              {entry.checked ? (
-                <Check id={`context-menu-${entry.id}-check`} className="size-3.5 text-sky-400" />
-              ) : Icon ? (
-                <Icon id={`context-menu-${entry.id}-icon`} className="size-3.5" />
-              ) : null}
-            </span>
-            <span id={`context-menu-${entry.id}-label`} className="flex-1 truncate">
-              {entry.label}
-            </span>
-            {entry.shortcut ? (
-              <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-xs text-zinc-500">
-                {entry.shortcut}
+      {page === "icons" && menu.favorite?.itemId ? (
+        <SidebarIconMenu
+          path={menu.paths[0] ?? ""}
+          icon={
+            state.settings.favoriteGroups
+              .find((group) => group.id === menu.favorite?.groupId)
+              ?.items.find((entry) => entry.id === menu.favorite?.itemId)?.icon
+          }
+          onBack={() => setPage("menu")}
+          onPick={(icon) => {
+            const favorite = menu.favorite;
+            if (favorite?.itemId) {
+              actions.setFavoriteIcon(favorite.groupId, favorite.itemId, icon);
+            }
+            close();
+            focusPane(menu.pane);
+          }}
+        />
+      ) : (
+        items.map((entry, index) => {
+          if (entry.kind === "separator") {
+            return index === 0 || items[index - 1]?.kind === "separator" ? null : (
+              <div id={`context-menu-${entry.id}`} key={entry.id} role="separator" className="my-1 h-px bg-zinc-800" />
+            );
+          }
+          const Icon = entry.icon;
+          return (
+            <button
+              id={`context-menu-${entry.id}`}
+              key={entry.id}
+              type="button"
+              role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+              aria-checked={entry.checked}
+              onClick={() => {
+                if (entry.submenu === "icons") {
+                  setPage("icons");
+                  return;
+                }
+                close();
+                focusPane(menu.pane);
+                entry.run();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2 px-3 py-1 text-left outline-none hover:bg-zinc-800 focus:bg-zinc-800",
+                entry.danger ? "text-red-300" : "text-zinc-200",
+              )}
+            >
+              <span id={`context-menu-${entry.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
+                {entry.checked ? (
+                  <Check id={`context-menu-${entry.id}-check`} className="size-3.5 text-sky-400" />
+                ) : Icon ? (
+                  <Icon id={`context-menu-${entry.id}-icon`} className="size-3.5" />
+                ) : null}
               </span>
-            ) : null}
-          </button>
-        );
-      })}
+              <span id={`context-menu-${entry.id}-label`} className="flex-1 truncate">
+                {entry.label}
+              </span>
+              {entry.submenu === "icons" ? (
+                <ChevronRight id={`context-menu-${entry.id}-chevron`} className="size-3.5 text-zinc-500" aria-hidden="true" />
+              ) : entry.shortcut ? (
+                <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-xs text-zinc-500">
+                  {entry.shortcut}
+                </span>
+              ) : null}
+            </button>
+          );
+        })
+      )}
     </div>
   );
 }
@@ -285,6 +338,7 @@ function buildItems(
       const itemId = favorite.itemId;
       items.push(separator("fav-sep"));
       items.push(item("fav-rename", "Rename alias", () => dispatch({ type: "sidebarRename", target: { groupId: favorite.groupId, itemId } }), { icon: Pencil }));
+      items.push(item("fav-icon", "Change icon", () => undefined, { icon: Palette, submenu: "icons" }));
       const group = groups.find((each) => each.id === favorite.groupId);
       const position = group?.items.findIndex((each) => each.id === itemId) ?? -1;
       if (group && position > 0) {

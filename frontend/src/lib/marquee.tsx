@@ -19,10 +19,11 @@ type Options = {
 };
 
 /**
- * Rubber-band selection. The gesture starts on empty space in `containerRef`
- * (not on a `[data-select-item]` or `[data-marquee-ignore]` element). The
- * rectangle is anchored in scroll content, so it stays on the same items
- * while the view auto-scrolls.
+ * Rubber-band selection. The left button starts it on empty space in
+ * `containerRef` (not on a `[data-select-item]` or `[data-marquee-ignore]`
+ * element). The middle button starts it on a file too, so a drag can select
+ * without picking the file up. The rectangle is anchored in scroll content,
+ * so it stays on the same items while the view auto-scrolls.
  */
 export function useMarqueeSelect(containerRef: RefObject<HTMLElement | null>, options: Options) {
   const optionsRef = useRef(options);
@@ -39,13 +40,32 @@ export function useMarqueeSelect(containerRef: RefObject<HTMLElement | null>, op
     };
   }, []);
 
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) {
+      return;
+    }
+    const stopAutoScroll = (event: MouseEvent) => {
+      if (event.button !== 1 || blocked(element, event.target, event.clientX, event.clientY, true)) {
+        return;
+      }
+      event.preventDefault();
+    };
+    element.addEventListener("mousedown", stopAutoScroll, true);
+    return () => element.removeEventListener("mousedown", stopAutoScroll, true);
+  }, [containerRef]);
+
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) {
+    const middle = event.button === 1;
+    if (event.button !== 0 && !middle) {
       return;
     }
     const container = containerRef.current;
-    if (!container || blocked(container, event.target, event.clientX, event.clientY)) {
+    if (!container || blocked(container, event.target, event.clientX, event.clientY, middle)) {
       return;
+    }
+    if (middle) {
+      event.preventDefault();
     }
 
     const pointerId = event.pointerId;
@@ -150,12 +170,19 @@ export function useMarqueeSelect(containerRef: RefObject<HTMLElement | null>, op
       }
       publish(false);
       const swallow = (click: MouseEvent) => {
+        if (click.button !== (middle ? 1 : 0)) {
+          return;
+        }
         click.preventDefault();
         click.stopPropagation();
         window.removeEventListener("click", swallow, true);
+        window.removeEventListener("auxclick", swallow, true);
       };
-      window.addEventListener("click", swallow, true);
-      window.setTimeout(() => window.removeEventListener("click", swallow, true), 100);
+      window.addEventListener(middle ? "auxclick" : "click", swallow, true);
+      window.setTimeout(() => {
+        window.removeEventListener("click", swallow, true);
+        window.removeEventListener("auxclick", swallow, true);
+      }, 100);
     };
 
     const onMove = (move: PointerEvent) => {
@@ -218,8 +245,9 @@ export function MarqueeBox({ id, box }: { id: string; box: MarqueeOverlay | null
   );
 }
 
-function blocked(container: HTMLElement, target: EventTarget | null, clientX: number, clientY: number) {
-  if (!(target instanceof Element) || target.closest("[data-select-item], [data-marquee-ignore], input, textarea")) {
+function blocked(container: HTMLElement, target: EventTarget | null, clientX: number, clientY: number, allowOnItems: boolean) {
+  const selector = allowOnItems ? "[data-marquee-ignore], input, textarea" : "[data-select-item], [data-marquee-ignore], input, textarea";
+  if (!(target instanceof Element) || target.closest(selector)) {
     return true;
   }
   const bounds = container.getBoundingClientRect();

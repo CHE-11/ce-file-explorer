@@ -269,7 +269,7 @@ export function restoreSession(saved: ExplorerSession | null, settings: Explorer
     previewHeights: previewHeights(saved?.previewHeights, count),
     previewCollapsed: previewCollapsed(saved?.previewCollapsed, count),
     columnWidths: saved?.columnWidths ?? {},
-    hiddenColumns: (saved?.hiddenColumns ?? []).filter((column) => column !== "name" && COLUMNS.some((each) => each.id === column)),
+    hiddenColumns: cleanHiddenColumns(settings.hiddenColumns ?? saved?.hiddenColumns ?? []),
     detailsLayout: repairDetailsLayout(saved?.detailsLayout),
   };
 }
@@ -317,6 +317,42 @@ function repairTab(tab: PaneTab): PaneTab {
   };
 }
 
+/** Columns the details list can hide. Name stays. Unknown ids and duplicates are dropped. */
+export function cleanHiddenColumns(columns: readonly string[]): ColumnId[] {
+  const next: ColumnId[] = [];
+  for (const column of columns) {
+    const id = column.trim().toLowerCase() as ColumnId;
+    if (id === "name" || !COLUMNS.some((each) => each.id === id) || next.includes(id)) {
+      continue;
+    }
+    next.push(id);
+  }
+  return next;
+}
+
+function sameColumns(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((column, index) => column === right[index]);
+}
+
+/** Settings, with the column list cleaned when this file already has one. */
+export function prepareExplorerSettings(settings: ExplorerSettings): ExplorerSettings {
+  const normalized = normalizeExplorerSettings(settings);
+  const columns = normalized.hiddenColumns;
+  if (columns == null) {
+    if (normalized.hiddenColumns === undefined) {
+      return normalized;
+    }
+    const next = { ...normalized };
+    delete next.hiddenColumns;
+    return next;
+  }
+  const cleaned = cleanHiddenColumns(columns);
+  if (sameColumns(columns, cleaned)) {
+    return normalized;
+  }
+  return { ...normalized, hiddenColumns: cleaned };
+}
+
 export function initialState(session: ExplorerSession, settings: ExplorerSettings, home: string): ExplorerState {
   const tabs: Record<string, TabData> = {};
   for (const pane of session.panes) {
@@ -326,7 +362,7 @@ export function initialState(session: ExplorerSession, settings: ExplorerSetting
   }
   return {
     session,
-    settings: normalizeExplorerSettings(settings),
+    settings: prepareExplorerSettings(settings),
     tabs,
     cut: [],
     confirm: null,
@@ -713,13 +749,18 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
       if (action.column === "name") {
         return state;
       }
-      const hidden = state.session.hiddenColumns.includes(action.column)
-        ? state.session.hiddenColumns.filter((column) => column !== action.column)
-        : [...state.session.hiddenColumns, action.column];
-      return { ...state, session: { ...state.session, hiddenColumns: hidden } };
+      const current = state.settings.hiddenColumns ?? state.session.hiddenColumns;
+      const hiddenColumns = current.includes(action.column)
+        ? current.filter((column) => column !== action.column)
+        : [...current, action.column];
+      return {
+        ...state,
+        settings: { ...state.settings, hiddenColumns },
+        session: { ...state.session, hiddenColumns },
+      };
     }
     case "detailsLayout": {
-      const hiddenColumns = action.hiddenColumns.filter((column) => column !== "name" && COLUMNS.some((each) => each.id === column));
+      const hiddenColumns = cleanHiddenColumns(action.hiddenColumns);
       const columnWidths: Partial<Record<ColumnId, number>> = {};
       for (const column of COLUMNS) {
         const width = action.columnWidths[column.id];
@@ -729,6 +770,7 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
       }
       return {
         ...state,
+        settings: { ...state.settings, hiddenColumns },
         session: { ...state.session, hiddenColumns, columnWidths, detailsLayout: repairDetailsLayout(action.layout) },
       };
     }
@@ -807,8 +849,13 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
       });
     case "sizes":
       return updateData(state, action.tabId, (data) => ({ ...data, sizes: { ...data.sizes, ...action.sizes } }));
-    case "settings":
-      return { ...state, settings: normalizeExplorerSettings(action.settings) };
+    case "settings": {
+      const prepared = prepareExplorerSettings(action.settings);
+      const hiddenColumns = prepared.hiddenColumns ?? state.settings.hiddenColumns ?? state.session.hiddenColumns;
+      const settings = prepared.hiddenColumns === hiddenColumns ? prepared : { ...prepared, hiddenColumns };
+      const session = sameColumns(state.session.hiddenColumns, hiddenColumns) ? state.session : { ...state.session, hiddenColumns };
+      return { ...state, settings, session };
+    }
     case "cut":
       return { ...state, cut: action.paths.map(pathKey) };
     case "confirm":

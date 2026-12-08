@@ -40,6 +40,8 @@ export type DragSession = {
   /** Set while reordering a sidebar group. */
   group: GroupDrag | null;
   iconKey: string | null;
+  /** A sidebar icon id, drawn in place of the shell icon while the drag stays in the window. */
+  glyph: string | null;
   x: number;
   y: number;
   target: DropTarget | null;
@@ -220,6 +222,8 @@ type BeginOptions = {
   source: string | null;
   folders: boolean;
   iconKey: string | null;
+  /** A sidebar icon id for the in-window drag badge. */
+  glyph?: string | null;
   /** Reorder this sidebar alias. Leaving the window cancels instead of starting a native file drag. */
   alias?: AliasDrag;
   /** Reorder this sidebar group. Leaving the window cancels instead of starting a native file drag. */
@@ -273,6 +277,7 @@ export function beginPointerDrag(event: Pick<PointerEvent, "button" | "clientX" 
       alias: options.alias ?? null,
       group: options.group ?? null,
       iconKey: options.iconKey,
+      glyph: options.glyph ?? null,
       x: moveEvent.clientX,
       y: moveEvent.clientY,
       target: valid,

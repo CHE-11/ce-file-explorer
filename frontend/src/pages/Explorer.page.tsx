@@ -48,7 +48,7 @@ import { messageOf } from "../lib/message";
 import { pathKey } from "../lib/paths";
 import { modifierKeys } from "../lib/shell-client";
 import { useAppUpdate } from "../lib/use-app-update";
-import { publishSidebarZoom, publishZoom } from "../lib/zoom";
+import { publishExplorerZoom, publishSidebarZoom, publishZoom } from "../lib/zoom";
 
 async function openedFolder(folder: string) {
   if (!folder.includes("%")) {
@@ -91,7 +91,12 @@ export function ExplorerPage() {
           .catch(() => undefined);
         const home = known.find((folder) => folder.id === "home")?.path ?? "";
         const session = restoreSession(saved, settings.explorer, home);
-        let state = initialState(session, settings.explorer, home);
+        let explorer = settings.explorer;
+        if (explorer.hiddenColumns == null && session.hiddenColumns.length > 0) {
+          explorer = { ...explorer, hiddenColumns: session.hiddenColumns };
+          void saveExplorerSettings(explorer).catch(() => undefined);
+        }
+        let state = initialState(session, explorer, home);
         for (const request of launched) {
           const folder = await openedFolder(request.folder);
           state = explorerReducer(state, { type: "openLaunched", folder, select: request.select });
@@ -135,6 +140,7 @@ function applySharedAppearance(settings: AppSettings) {
   publishZoom(settings.fontZoom);
   publishDensity(settings.density);
   publishExplorerDensity(settings.explorerDensity);
+  publishExplorerZoom(settings.explorerZoom);
   publishFontFamily(settings.fontFamily);
   publishSidebarZoom(settings.sidebarZoom);
   publishSidebarDensity(settings.sidebarDensity);

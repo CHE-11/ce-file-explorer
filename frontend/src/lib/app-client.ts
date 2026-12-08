@@ -21,6 +21,7 @@ export function saveAppSettings(input: {
   fontZoom: number;
   density: string;
   explorerDensity: string;
+  explorerZoom: number;
   fontFamily: string;
   sidebarZoom: number;
   sidebarDensity: string;
@@ -39,6 +40,7 @@ export function patchAppSettings(patch: {
   fontZoom?: number;
   density?: string;
   explorerDensity?: string;
+  explorerZoom?: number;
   fontFamily?: string;
   sidebarZoom?: number;
   sidebarDensity?: string;

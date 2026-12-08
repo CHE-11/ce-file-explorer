@@ -107,6 +107,49 @@ export function publishSidebarZoom(percent: number) {
   return next;
 }
 
+export const EXPLORER_ZOOM_KEY = "ce-file-explorer.explorer-zoom";
+export const EXPLORER_ZOOM_EVENT = "ce-file-explorer-explorer-zoom";
+
+/** Missing means the file list still follows the app text size. */
+export function readExplorerZoom() {
+  try {
+    const raw = localStorage.getItem(EXPLORER_ZOOM_KEY);
+    if (raw === null || raw.trim() === "") {
+      return readZoom();
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      return readZoom();
+    }
+    return clampZoom(value);
+  } catch {
+    return readZoom();
+  }
+}
+
+export function applyExplorerZoom(percent: number) {
+  const next = clampZoom(percent);
+  const root = document.documentElement;
+  root.dataset.explorerZoom = String(next);
+  root.style.setProperty("--explorer-font-scale", String(next / 100));
+}
+
+function rememberExplorerZoom(percent: number) {
+  try {
+    localStorage.setItem(EXPLORER_ZOOM_KEY, String(percent));
+  } catch {
+    // Ignore quota and private-mode failures; the size still applies for this session.
+  }
+  window.dispatchEvent(new CustomEvent(EXPLORER_ZOOM_EVENT, { detail: percent }));
+}
+
+export function publishExplorerZoom(percent: number) {
+  const next = clampZoom(percent);
+  applyExplorerZoom(next);
+  rememberExplorerZoom(next);
+  return next;
+}
+
 function zoomChangeForKey(key: string): ZoomChange | null {
   if (key === "=" || key === "+" || key === "Add") {
     return ZOOM_STEP;

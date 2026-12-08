@@ -13,7 +13,12 @@ import { cn } from "../../../lib/cn";
 import { childPath } from "../../../lib/message";
 import { DENSITY_OPTIONS, DENSITY_STEP, GROUP_SPACING_STEP, MAX_DENSITY, MAX_GROUP_SPACING, MIN_DENSITY, MIN_GROUP_SPACING } from "../../../lib/density";
 import { FONT_FAMILY_OPTIONS, type FontFamilyId } from "../../../lib/font-family";
+import { OVERALL_ZOOM_STEP, layoutZoomBaseline, layoutZoomOffsetBounds } from "../../../lib/layout-zoom";
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from "../../../lib/zoom";
+
+function formatLayoutOffset(offset: number) {
+  return `${offset > 0 ? "+" : ""}${offset}%`;
+}
 
 type AppearanceSettingsTabProps = {
   busy: boolean;
@@ -21,19 +26,23 @@ type AppearanceSettingsTabProps = {
   zoom: number;
   density: number;
   explorerDensity: number;
+  explorerZoom: number;
   fontFamily: FontFamilyId;
   sidebarZoom: number;
   sidebarDensity: number;
   sidebarGroupSpacing: number;
+  layoutOffset: number;
   theme: ThemeId;
   colorMode: ColorMode;
   onZoomChange: (zoom: number) => void;
   onDensityChange: (density: number) => void;
   onExplorerDensityChange: (density: number) => void;
+  onExplorerZoomChange: (zoom: number) => void;
   onFontFamilyChange: (fontFamily: FontFamilyId) => void;
   onSidebarZoomChange: (zoom: number) => void;
   onSidebarDensityChange: (density: number) => void;
   onSidebarGroupSpacingChange: (spacing: number) => void;
+  onLayoutOffsetChange: (offset: number) => void;
   onThemeChange: (theme: ThemeId) => void;
   onColorModeChange: (colorMode: ColorMode) => void;
   onSubmit: () => void;
@@ -45,25 +54,33 @@ export function AppearanceSettingsTab({
   zoom,
   density,
   explorerDensity,
+  explorerZoom,
   fontFamily,
   sidebarZoom,
   sidebarDensity,
   sidebarGroupSpacing,
+  layoutOffset,
   theme,
   colorMode,
   onZoomChange,
   onDensityChange,
   onExplorerDensityChange,
+  onExplorerZoomChange,
   onFontFamilyChange,
   onSidebarZoomChange,
   onSidebarDensityChange,
   onSidebarGroupSpacingChange,
+  onLayoutOffsetChange,
   onThemeChange,
   onColorModeChange,
   onSubmit,
 }: AppearanceSettingsTabProps) {
   const { dispatch } = useExplorer();
   const themeStylesheet = folder.trim() ? childPath(folder.trim(), THEME_STYLESHEET_NAME) : "";
+  const layoutBounds = layoutZoomOffsetBounds(
+    layoutZoomBaseline({ zoom, density, explorerDensity, explorerZoom, sidebarZoom, sidebarDensity }, layoutOffset),
+  );
+  const layoutPinned = layoutBounds.min === layoutBounds.max;
 
   return (
     <form
@@ -97,7 +114,42 @@ export function AppearanceSettingsTab({
         </select>
       </SettingsSection>
 
-      <SettingsSection id="appearance-settings-layout" title="App layout" hint="Text size and spacing for the toolbar, dialogs, and the rest of the window. Folder views have their own spacing.">
+      <SettingsSection
+        id="appearance-settings-overall"
+        title="Overall zoom"
+        hint="Moves text size and spacing for the app, the folder view, and the sidebar by the same amount. The gap between those layouts stays the same."
+      >
+        <label id="appearance-settings-overall-zoom-label" htmlFor="appearance-settings-overall-zoom" className="mb-1 block text-xs font-medium text-zinc-400">
+          Zoom
+        </label>
+        <div id="appearance-settings-overall-zoom-row" className="flex items-center gap-3">
+          <input
+            id="appearance-settings-overall-zoom"
+            type="range"
+            min={layoutBounds.min}
+            max={layoutBounds.max}
+            step={OVERALL_ZOOM_STEP}
+            value={layoutOffset}
+            disabled={busy || layoutPinned}
+            aria-valuemin={layoutBounds.min}
+            aria-valuemax={layoutBounds.max}
+            aria-valuenow={layoutOffset}
+            aria-valuetext={formatLayoutOffset(layoutOffset)}
+            onChange={(event) => onLayoutOffsetChange(Number(event.target.value))}
+            className="w-full accent-sky-500 disabled:opacity-50"
+          />
+          <span id="appearance-settings-overall-zoom-value" className="w-14 shrink-0 text-right text-sm text-zinc-200 tabular-nums">
+            {formatLayoutOffset(layoutOffset)}
+          </span>
+        </div>
+        <p id="appearance-settings-overall-zoom-hint" className="mt-1 text-xs text-zinc-500">
+          {layoutPinned
+            ? "These layouts are at opposite limits. Give one of them some room below, and they can move together again."
+            : `0% keeps each layout where it is now. Range ${formatLayoutOffset(layoutBounds.min)} to ${formatLayoutOffset(layoutBounds.max)} in ${OVERALL_ZOOM_STEP}% steps. Group spacing keeps its own pixel gap.`}
+        </p>
+      </SettingsSection>
+
+      <SettingsSection id="appearance-settings-layout" title="App layout" hint="Text size and spacing for the toolbar, dialogs, and the rest of the window. The file list has its own text size and spacing.">
         <label id="appearance-settings-zoom-label" htmlFor="appearance-settings-zoom" className="mb-1 block text-xs font-medium text-zinc-400">
           Text size
         </label>
@@ -121,7 +173,7 @@ export function AppearanceSettingsTab({
           </span>
         </div>
         <p id="appearance-settings-zoom-hint" className="mt-1 text-xs text-zinc-500">
-          Ctrl plus and Ctrl minus change this while you work. Range {MIN_ZOOM}%–{MAX_ZOOM}% in {ZOOM_STEP}% steps.
+          Ctrl plus and Ctrl minus change this while you work. Range {MIN_ZOOM}%–{MAX_ZOOM}% in {ZOOM_STEP}% steps. The file list and thumbnails have their own text size.
         </p>
 
         <label
@@ -178,11 +230,41 @@ export function AppearanceSettingsTab({
         </p>
       </SettingsSection>
 
-      <SettingsSection id="appearance-settings-explorer" title="Explorer layout" hint="Spacing for the file list and thumbnail view only.">
+      <SettingsSection id="appearance-settings-explorer" title="Explorer layout" hint="Text size and spacing for the file list and thumbnail view.">
+        <label
+          id="appearance-settings-explorer-zoom-label"
+          htmlFor="appearance-settings-explorer-zoom"
+          className="mb-1 block text-xs font-medium text-zinc-400"
+        >
+          Text size
+        </label>
+        <div id="appearance-settings-explorer-zoom-row" className="flex items-center gap-3">
+          <input
+            id="appearance-settings-explorer-zoom"
+            type="range"
+            min={MIN_ZOOM}
+            max={MAX_ZOOM}
+            step={ZOOM_STEP}
+            value={explorerZoom}
+            disabled={busy}
+            aria-valuemin={MIN_ZOOM}
+            aria-valuemax={MAX_ZOOM}
+            aria-valuenow={explorerZoom}
+            onChange={(event) => onExplorerZoomChange(Number(event.target.value))}
+            className="w-full accent-sky-500 disabled:opacity-50"
+          />
+          <span id="appearance-settings-explorer-zoom-value" className="w-12 shrink-0 text-right text-sm text-zinc-200 tabular-nums">
+            {explorerZoom}%
+          </span>
+        </div>
+        <p id="appearance-settings-explorer-zoom-hint" className="mt-1 text-xs text-zinc-500">
+          File names in the list and the thumbnail grid. Range {MIN_ZOOM}%–{MAX_ZOOM}% in {ZOOM_STEP}% steps.
+        </p>
+
         <label
           id="appearance-settings-explorer-density-label"
           htmlFor="appearance-settings-explorer-density"
-          className="mb-1 block text-xs font-medium text-zinc-400"
+          className="mt-4 mb-1 block text-xs font-medium text-zinc-400"
         >
           Spacing
         </label>

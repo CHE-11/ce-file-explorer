@@ -17,7 +17,8 @@ import { messageOf, pickedFolderPath } from "../../../lib/message";
 import { normalizeDensity, normalizeGroupSpacing, publishDensity, publishExplorerDensity, publishGroupSpacing, publishSidebarDensity, readDensity, readExplorerDensity, readGroupSpacing, readSidebarDensity } from "../../../lib/density";
 import { normalizeFontFamily, publishFontFamily, readFontFamily, type FontFamilyId } from "../../../lib/font-family";
 import { useExplorer } from "../../../lib/explorer-store";
-import { clampZoom, publishSidebarZoom, publishZoom, readSidebarZoom, readZoom } from "../../../lib/zoom";
+import { clampLayoutZoomOffset, layoutZoomAtOffset, layoutZoomBaseline, layoutZoomOffsetBounds } from "../../../lib/layout-zoom";
+import { clampZoom, publishExplorerZoom, publishSidebarZoom, publishZoom, readExplorerZoom, readSidebarZoom, readZoom } from "../../../lib/zoom";
 import { Button } from "../../Button";
 import { Dialog } from "../Dialog";
 import { AppearanceSettingsTab } from "./AppearanceSettingsTab";
@@ -39,6 +40,7 @@ type SettingsSnapshot = {
   zoom: number;
   density: number;
   explorerDensity: number;
+  explorerZoom: number;
   fontFamily: FontFamilyId;
   sidebarZoom: number;
   sidebarDensity: number;
@@ -60,6 +62,7 @@ function sameAppearance(left: SettingsSnapshot, right: SettingsSnapshot) {
     left.zoom === right.zoom &&
     left.density === right.density &&
     left.explorerDensity === right.explorerDensity &&
+    left.explorerZoom === right.explorerZoom &&
     left.fontFamily === right.fontFamily &&
     left.sidebarZoom === right.sidebarZoom &&
     left.sidebarDensity === right.sidebarDensity &&
@@ -84,10 +87,12 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
   const [zoom, setZoom] = useState(readZoom);
   const [density, setDensity] = useState(readDensity);
   const [explorerDensity, setExplorerDensity] = useState(readExplorerDensity);
+  const [explorerZoom, setExplorerZoom] = useState(readExplorerZoom);
   const [fontFamily, setFontFamily] = useState<FontFamilyId>(readFontFamily);
   const [sidebarZoom, setSidebarZoom] = useState(readSidebarZoom);
   const [sidebarDensity, setSidebarDensity] = useState(readSidebarDensity);
   const [sidebarGroupSpacing, setSidebarGroupSpacing] = useState(readGroupSpacing);
+  const [layoutOffset, setLayoutOffset] = useState(0);
   const [theme, setTheme] = useState<ThemeId>(readAppearance().theme);
   const [colorMode, setColorMode] = useState<ColorMode>(readAppearance().colorMode);
   const [explorer, setExplorer] = useState<ExplorerSettings | null>(null);
@@ -100,6 +105,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     zoom: readZoom(),
     density: readDensity(),
     explorerDensity: readExplorerDensity(),
+    explorerZoom: readExplorerZoom(),
     fontFamily: readFontFamily(),
     sidebarZoom: readSidebarZoom(),
     sidebarDensity: readSidebarDensity(),
@@ -115,6 +121,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     setLoaded(null);
     setError(null);
     setTab("general");
+    setLayoutOffset(0);
     const appearance = readAppearance();
     opened.current = {
       theme: appearance.theme,
@@ -122,6 +129,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
       zoom: readZoom(),
       density: readDensity(),
       explorerDensity: readExplorerDensity(),
+      explorerZoom: readExplorerZoom(),
       fontFamily: readFontFamily(),
       sidebarZoom: readSidebarZoom(),
       sidebarDensity: readSidebarDensity(),
@@ -143,6 +151,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               zoom: settings.fontZoom,
               density: normalizeDensity(settings.density),
               explorerDensity: normalizeDensity(settings.explorerDensity),
+              explorerZoom: clampZoom(settings.explorerZoom),
               fontFamily: normalizeFontFamily(settings.fontFamily),
               sidebarZoom: clampZoom(settings.sidebarZoom),
               sidebarDensity: normalizeDensity(settings.sidebarDensity),
@@ -156,6 +165,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               zoom: readZoom(),
               density: readDensity(),
               explorerDensity: readExplorerDensity(),
+              explorerZoom: readExplorerZoom(),
               fontFamily: readFontFamily(),
               sidebarZoom: readSidebarZoom(),
               sidebarDensity: readSidebarDensity(),
@@ -173,6 +183,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
         setZoom(snapshot.zoom);
         setDensity(snapshot.density);
         setExplorerDensity(snapshot.explorerDensity);
+        setExplorerZoom(snapshot.explorerZoom);
         setFontFamily(snapshot.fontFamily);
         setSidebarZoom(snapshot.sidebarZoom);
         setSidebarDensity(snapshot.sidebarDensity);
@@ -184,6 +195,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
           publishZoom(snapshot.zoom);
           publishDensity(snapshot.density);
           publishExplorerDensity(snapshot.explorerDensity);
+          publishExplorerZoom(snapshot.explorerZoom);
           publishFontFamily(snapshot.fontFamily);
           publishSidebarZoom(snapshot.sidebarZoom);
           publishSidebarDensity(snapshot.sidebarDensity);
@@ -218,6 +230,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     publishZoom(opened.current.zoom);
     publishDensity(opened.current.density);
     publishExplorerDensity(opened.current.explorerDensity);
+    publishExplorerZoom(opened.current.explorerZoom);
     publishFontFamily(opened.current.fontFamily);
     publishSidebarZoom(opened.current.sidebarZoom);
     publishSidebarDensity(opened.current.sidebarDensity);
@@ -258,8 +271,25 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     await commitFolder(next);
   };
 
+  const changeLayoutOffset = (requested: number) => {
+    const scales = { zoom, density, explorerDensity, explorerZoom, sidebarZoom, sidebarDensity };
+    const baseline = layoutZoomBaseline(scales, layoutOffset);
+    const next = clampLayoutZoomOffset(requested, layoutZoomOffsetBounds(baseline));
+    if (next === layoutOffset) {
+      return;
+    }
+    const scaled = layoutZoomAtOffset(baseline, next);
+    setLayoutOffset(next);
+    setZoom(publishZoom(scaled.zoom));
+    setDensity(publishDensity(scaled.density));
+    setExplorerDensity(publishExplorerDensity(scaled.explorerDensity));
+    setExplorerZoom(publishExplorerZoom(scaled.explorerZoom));
+    setSidebarZoom(publishSidebarZoom(scaled.sidebarZoom));
+    setSidebarDensity(publishSidebarDensity(scaled.sidebarDensity));
+  };
+
   const current: SettingsSnapshot | null = explorer
-    ? { folder, zoom, density, explorerDensity, fontFamily, sidebarZoom, sidebarDensity, sidebarGroupSpacing, theme, colorMode, explorer }
+    ? { folder, zoom, density, explorerDensity, explorerZoom, fontFamily, sidebarZoom, sidebarDensity, sidebarGroupSpacing, theme, colorMode, explorer }
     : null;
   const appearanceDirty = loaded !== null && current !== null && !sameAppearance(loaded, current);
   const explorerDirty = loaded !== null && explorer !== null && !sameExplorer(loaded.explorer, explorer);
@@ -273,6 +303,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
         fontZoom: zoom,
         density: String(density),
         explorerDensity: String(explorerDensity),
+        explorerZoom,
         fontFamily,
         sidebarZoom,
         sidebarDensity: String(sidebarDensity),
@@ -287,6 +318,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
       publishZoom(saved.fontZoom);
       publishDensity(saved.density);
       publishExplorerDensity(saved.explorerDensity);
+      publishExplorerZoom(saved.explorerZoom);
       publishFontFamily(saved.fontFamily);
       publishSidebarZoom(saved.sidebarZoom);
       publishSidebarDensity(saved.sidebarDensity);
@@ -388,19 +420,23 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               zoom={zoom}
               density={density}
               explorerDensity={explorerDensity}
+              explorerZoom={explorerZoom}
               fontFamily={fontFamily}
               sidebarZoom={sidebarZoom}
               sidebarDensity={sidebarDensity}
               sidebarGroupSpacing={sidebarGroupSpacing}
+              layoutOffset={layoutOffset}
               theme={theme}
               colorMode={colorMode}
               onZoomChange={(next) => setZoom(publishZoom(next))}
               onDensityChange={(next) => setDensity(publishDensity(next))}
               onExplorerDensityChange={(next) => setExplorerDensity(publishExplorerDensity(next))}
+              onExplorerZoomChange={(next) => setExplorerZoom(publishExplorerZoom(next))}
               onFontFamilyChange={(next) => setFontFamily(publishFontFamily(next))}
               onSidebarZoomChange={(next) => setSidebarZoom(publishSidebarZoom(next))}
               onSidebarDensityChange={(next) => setSidebarDensity(publishSidebarDensity(next))}
               onSidebarGroupSpacingChange={(next) => setSidebarGroupSpacing(publishGroupSpacing(next))}
+              onLayoutOffsetChange={changeLayoutOffset}
               onThemeChange={(next) => {
                 setTheme(next);
                 publishAppearance(next, colorMode);

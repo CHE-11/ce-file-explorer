@@ -23,6 +23,7 @@ import {
 import { messageOf } from "./message";
 import { pastedUrl, screenshotName, textFileName } from "./paste-text";
 import { freeName, isRecycleBinPath, isThisPcPath, nameOf, parentPath, pathKey, placeLabel, samePath } from "./paths";
+import { sidebarIcon, withoutSidebarIcon } from "./sidebar-icons";
 import { shellContextMenu, shellOpen, shellOpenTerminal, shellOpenWith, shellProperties, shellReveal } from "./shell-client";
 import { plural } from "./format";
 
@@ -588,9 +589,13 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         }
         const group = next[index];
         const keys = new Set(paths.map((path) => pathKey(path)));
+        const previous = new Map(group.items.map((item) => [pathKey(item.path), item.icon]));
         const kept = group.items.filter((item) => !keys.has(pathKey(item.path)));
         const removedBefore = group.items.slice(0, at ?? group.items.length).filter((item) => keys.has(pathKey(item.path))).length;
-        const added = paths.map((path) => ({ id: newId(), label: placeLabel(path) || path, path }));
+        const added = paths.map((path) => {
+          const icon = previous.get(pathKey(path));
+          return { id: newId(), label: placeLabel(path) || path, path, ...(icon ? { icon } : {}) };
+        });
         const insertAt = at === undefined ? kept.length : Math.max(0, Math.min(at - removedBefore, kept.length));
         kept.splice(insertAt, 0, ...added);
         next[index] = { ...group, collapsed: false, items: kept };
@@ -601,6 +606,28 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
     removeFavorite(groupId: string, itemId: string) {
       updateGroups((groups) =>
         groups.map((group) => (group.id === groupId ? { ...group, items: group.items.filter((item) => item.id !== itemId) } : group)),
+      );
+    },
+
+    setFavoriteIcon(groupId: string, itemId: string, icon: string) {
+      const chosen = sidebarIcon(icon)?.id;
+      updateGroups((groups) =>
+        groups.map((group) =>
+          group.id === groupId
+            ? {
+                ...group,
+                items: group.items.map((item) => {
+                  if (item.id !== itemId) {
+                    return item;
+                  }
+                  if (!chosen) {
+                    return withoutSidebarIcon(item);
+                  }
+                  return { ...item, icon: chosen };
+                }),
+              }
+            : group,
+        ),
       );
     },
 

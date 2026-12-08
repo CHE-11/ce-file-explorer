@@ -6,8 +6,10 @@ import { beginPointerDrag } from "../../lib/drag";
 import { iconKey } from "../../lib/icons";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { isPlacePath, isRecycleBinPath, isThisPcPath, nameOf, placeLabel, samePath } from "../../lib/paths";
+import { sidebarIcon } from "../../lib/sidebar-icons";
 import { FileIcon } from "./FileIcon";
 import { InlineRename } from "./InlineRename";
+import { SidebarGlyph } from "./SidebarGlyph";
 
 type FavoriteGroupProps = {
   group: FavoriteGroupData;
@@ -63,6 +65,7 @@ export function FavoriteGroup({
       source: null,
       folders: !isPlacePath(item.path),
       iconKey: isPlacePath(item.path) ? null : iconKey({ isDir: true, extension: "", path: item.path }),
+      glyph: sidebarIcon(item.icon)?.id ?? null,
       alias: { groupId: group.id, itemId: item.id, index },
       onDrop: (request) => {
         if (request.target.kind !== "favorites") {
@@ -215,13 +218,15 @@ export function FavoriteGroup({
                 )}
               >
                 <AliasInsert id={`${id}-insert-${index}`} groupId={group.id} index={index} className="absolute -top-1 right-0 left-0 z-20 h-2" />
-                {place === "this-pc" ? (
-                  <Monitor id={`${itemId}-icon`} className="size-4 shrink-0 text-sky-400" aria-hidden="true" />
-                ) : place === "recycle-bin" ? (
-                  <Trash2 id={`${itemId}-icon`} className="size-4 shrink-0 text-zinc-400" aria-hidden="true" />
-                ) : (
-                  <FileIcon id={`${itemId}-icon`} iconKey={iconKey({ isDir: true, extension: "", path: item.path })} isDir />
-                )}
+                <SidebarGlyph id={`${itemId}-icon`} icon={item.icon}>
+                  {place === "this-pc" ? (
+                    <Monitor id={`${itemId}-icon`} className="size-4 shrink-0 text-sky-400" aria-hidden="true" />
+                  ) : place === "recycle-bin" ? (
+                    <Trash2 id={`${itemId}-icon`} className="size-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                  ) : (
+                    <FileIcon id={`${itemId}-icon`} iconKey={iconKey({ isDir: true, extension: "", path: item.path })} isDir />
+                  )}
+                </SidebarGlyph>
                 {renamingItem === item.id ? (
                   <InlineRename
                     id={`${itemId}-rename`}
