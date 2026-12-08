@@ -1,6 +1,6 @@
 [package]
 name = "ce-file-explorer"
-version = "1.0.3"
+version = "1.0.4"
 description = "Dual-pane file explorer for Windows"
 authors = ["you"]
 edition = "2024"
@@ -13,6 +13,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+flate2 = "1"
 notify = "8"
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }
@@ -21,6 +23,8 @@ regex = "1"
 base64 = "0.22"
 rayon = "1"
 ignore = "0.4"
+tar = "0.4"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = ["devtools", "protocol-asset", "image-png"] }
 reqwest = { version = "0.12", features = ["json"] }
 tauri-plugin-dialog = "2"
@@ -31,7 +35,7 @@ tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4.3"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
 tauri-plugin-single-instance = "2"
 windows-core = "0.61.2"
 windows = { version = "0.61", features = [

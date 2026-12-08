@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { AppSettings, DefaultExplorerStatus, ExplorerSettings, LaunchRequest } from "../../../types/app";
 import type { ExplorerSession } from "../../../types/explorer";
 
@@ -63,6 +64,21 @@ export function loadExplorerSession() {
 
 export function saveExplorerSession(session: ExplorerSession) {
   return invoke<void>("explorer_session_save", { session });
+}
+
+/** The first window. Extra windows are copies and do not write the saved session. */
+export function isMainWindow() {
+  return getCurrentWindow().label === "main";
+}
+
+/** Opens another explorer window showing a copy of `session`. */
+export function openExplorerWindow(session: ExplorerSession) {
+  return invoke<void>("open_explorer_window", { session });
+}
+
+/** Tabs copied from the window that opened this one, or null for the main window. */
+export function windowSession() {
+  return invoke<ExplorerSession | null>("window_session");
 }
 
 export function appExecutable() {

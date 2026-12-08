@@ -10,9 +10,132 @@ mod shred;
 mod storage;
 mod update;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
+
+/// A copy of the opener's tabs, waiting for the new window to boot.
+/// The key stays until that window closes so a dev reload can read it twice.
+struct WindowSeeds(Mutex<HashMap<String, serde_json::Value>>);
+
+impl Default for WindowSeeds {
+    fn default() -> Self {
+        Self(Mutex::new(HashMap::new()))
+    }
+}
+
+impl WindowSeeds {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, serde_json::Value>> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Reserves `explorer-N` and stores `session` for that window to read.
+    fn reserve(&self, app: &tauri::AppHandle, session: serde_json::Value) -> Result<String, String> {
+        let mut seeds = self.lock();
+        for n in 2..100 {
+            let label = format!("explorer-{n}");
+            if app.get_webview_window(&label).is_some() || seeds.contains_key(&label) {
+                continue;
+            }
+            seeds.insert(label.clone(), session);
+            return Ok(label);
+        }
+        Err("Close an explorer window before opening another.".into())
+    }
+
+    fn session_for(&self, label: &str) -> Option<serde_json::Value> {
+        let value = self.lock().get(label)?.clone();
+        value.is_object().then_some(value)
+    }
+
+    fn release(&self, label: &str) {
+        self.lock().remove(label);
+    }
+}
+
+fn forget_window(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    let label = window.label().to_string();
+    let app = app.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Destroyed = event {
+            if let Some(seeds) = app.try_state::<WindowSeeds>() {
+                seeds.release(&label);
+            }
+            if let Some(watcher) = app.try_state::<fs::watch::FolderWatcher>() {
+                watcher.release(&label);
+            }
+        }
+    });
+}
+
+/// The main window's WebView2 folder, so another window shares its local settings.
+///
+/// A debug build uses its own folder. WebView2 keeps the profile locked for the
+/// life of the process, and the installed app already holds `webview`.
+fn shared_webview_data_dir() -> Option<std::path::PathBuf> {
+    let folder = if cfg!(debug_assertions) { "webview-dev" } else { "webview" };
+    std::env::var_os("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join("main").join(folder))
+}
+
+fn window_title() -> &'static str {
+    if cfg!(debug_assertions) {
+        "ce-file-explorer (dev)"
+    } else {
+        "ce-file-explorer"
+    }
+}
+
+/// Opens another explorer window in this process.
+///
+/// A second process would be handed back here by the single-instance plugin and
+/// then exit. Creating the window on the async thread avoids the WebView2
+/// deadlock that happens when a window is created on the UI thread.
+#[tauri::command]
+async fn open_explorer_window(app: tauri::AppHandle, window: tauri::WebviewWindow, session: serde_json::Value) -> Result<(), String> {
+    let label = app.state::<WindowSeeds>().reserve(&app, session)?;
+    let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::default())
+        .title(window_title())
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(900.0, 560.0)
+        .decorations(false)
+        .focused(true)
+        .visible(true)
+        .devtools(cfg!(debug_assertions));
+    if let Some(data_directory) = shared_webview_data_dir() {
+        builder = builder.data_directory(data_directory);
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    if let (Ok(position), Ok(scale)) = (window.outer_position(), window.scale_factor()) {
+        let scale = if scale == 0.0 { 1.0 } else { scale };
+        builder = builder.position(position.x as f64 / scale + 32.0, position.y as f64 / scale + 32.0);
+        if !maximized {
+            if let Ok(size) = window.outer_size() {
+                builder = builder.inner_size(size.width as f64 / scale, size.height as f64 / scale);
+            }
+        }
+    }
+    let created = match builder.build() {
+        Ok(created) => created,
+        Err(error) => {
+            app.state::<WindowSeeds>().release(&label);
+            return Err(format!("Couldn't open another window. {error}"));
+        }
+    };
+    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
+        let _ = created.set_icon(icon);
+    }
+    forget_window(&app, &created);
+    let _ = created.show();
+    let _ = created.set_focus();
+    Ok(())
+}
+
+/// The tabs copied from the window that opened this one. Empty for the main window.
+#[tauri::command]
+fn window_session(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Option<serde_json::Value> {
+    app.state::<WindowSeeds>().session_for(window.label())
+}
 
 #[tauri::command]
 fn app_settings(app: tauri::AppHandle) -> Result<app_settings::AppSettings, String> {
@@ -148,8 +271,44 @@ async fn app_release() -> Result<update::AppRelease, String> {
     update::app_release().await
 }
 
+/// Lets `pnpm tauri dev` run while the installed app is open.
+///
+/// The single-instance lock is named from the bundle id, so a debug build with
+/// the same id finds the installed process, hands off, and exits. The id here
+/// is only that lock. Settings stay in the installed app's folders.
+#[cfg(all(windows, debug_assertions))]
+fn separate_dev_instance(context: &mut tauri::Context<tauri::Wry>) {
+    use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
+
+    const RELEASE_ID: &str = "com.ce.file-explorer";
+    let config = context.config_mut();
+    config.identifier = format!("{RELEASE_ID}.dev");
+    for window in &mut config.app.windows {
+        window.data_directory = Some(std::path::PathBuf::from("webview-dev"));
+        window.title = window_title().to_string();
+    }
+
+    let roaming = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    let (Some(roaming), Some(local)) = (roaming, local) else {
+        eprintln!("ce-file-explorer dev is using its own settings folders because APPDATA is unset");
+        return;
+    };
+    config.app.app_directories_override = Some(AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+        config: Some(roaming.join(RELEASE_ID)),
+        data: Some(roaming.join(RELEASE_ID)),
+        local_data: Some(local.join(RELEASE_ID)),
+        cache: None,
+        log: None,
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    #[cfg(all(windows, debug_assertions))]
+    separate_dev_instance(&mut context);
+
     let builder = tauri::Builder::default();
     // Registered first so a second launch hands its folder to this window and exits.
     #[cfg(windows)]
@@ -163,6 +322,7 @@ pub fn run() {
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(WindowSeeds::default())
         .manage(fs::watch::FolderWatcher::default())
         .manage(shred::Shredder::default())
         .manage(deep_search::DeepSearch::default())
@@ -171,6 +331,7 @@ pub fn run() {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
             if let Some(window) = app.get_webview_window("main") {
                 window.set_icon(icon)?;
+                forget_window(app.handle(), &window);
             }
 
             #[cfg(debug_assertions)]
@@ -200,6 +361,8 @@ pub fn run() {
             explorer_settings_save,
             explorer_session_load,
             explorer_session_save,
+            open_explorer_window,
+            window_session,
             default_explorer_status,
             set_default_explorer,
             pending_launch_paths,
@@ -264,7 +427,7 @@ pub fn run() {
             dev_feedback::dev_feedback_probe,
             dev_feedback::dev_feedback_push,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building ce-file-explorer");
 
     app.run(|_app, event| {

@@ -23,7 +23,7 @@ import { PaneGroup } from "../components/Explorer/PaneGroup";
 import { PreviewPanel } from "../components/Explorer/PreviewPanel";
 import { Splitter } from "../components/Explorer/Splitter";
 import { Toolbar } from "../components/Toolbar";
-import { appSettings, loadExplorerSession, onDefaultExplorerOpen, pendingLaunchPaths, saveExplorerSession, saveExplorerSettings, themeCss } from "../lib/app-client";
+import { appSettings, isMainWindow, loadExplorerSession, onDefaultExplorerOpen, pendingLaunchPaths, saveExplorerSession, saveExplorerSettings, themeCss, windowSession } from "../lib/app-client";
 import { publishAppearance, applyUserThemeCss } from "../lib/appearance";
 import { publishDensity, publishExplorerDensity, publishGroupSpacing, publishSidebarDensity } from "../lib/density";
 import { useDevFeedback } from "../lib/dev-feedback";
@@ -77,11 +77,13 @@ export function ExplorerPage() {
     let cancelled = false;
     void (async () => {
       try {
-        const [settings, saved, known, launched] = await Promise.all([
+        const main = isMainWindow();
+        const [settings, saved, seeded, known, launched] = await Promise.all([
           appSettings(),
           loadExplorerSession().catch(() => null),
+          main ? Promise.resolve(null) : windowSession().catch(() => null),
           knownFolders().catch(() => []),
-          pendingLaunchPaths().catch(() => [] as LaunchRequest[]),
+          main ? pendingLaunchPaths().catch(() => [] as LaunchRequest[]) : Promise.resolve([] as LaunchRequest[]),
         ]);
         if (cancelled) {
           return;
@@ -91,7 +93,7 @@ export function ExplorerPage() {
           .then(applyUserThemeCss)
           .catch(() => undefined);
         const home = known.find((folder) => folder.id === "home")?.path ?? "";
-        const session = restoreSession(saved, settings.explorer, home);
+        const session = restoreSession(seeded ?? saved, settings.explorer, home);
         let explorer = settings.explorer;
         if (explorer.hiddenColumns == null && session.hiddenColumns.length > 0) {
           explorer = { ...explorer, hiddenColumns: session.hiddenColumns };
@@ -167,6 +169,10 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
   const { session, settings } = state;
 
   useEffect(() => {
+    // Extra windows open a copy. Writing it back would replace the main window's tabs.
+    if (!isMainWindow()) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       void saveExplorerSession(session).catch(() => undefined);
     }, SESSION_SAVE_MS);
@@ -213,6 +219,9 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
   }, []);
 
   useEffect(() => {
+    if (!isMainWindow()) {
+      return;
+    }
     let stop = () => {};
     let cancelled = false;
     const open = (requests: LaunchRequest[]) => {

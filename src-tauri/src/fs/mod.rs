@@ -41,18 +41,20 @@ async fn on_main<T: Send + 'static>(
     .await
 }
 
-fn owner(app: &AppHandle) -> Option<isize> {
+fn hwnd_of(window: &tauri::WebviewWindow) -> Option<isize> {
     #[cfg(windows)]
     {
-        app.get_webview_window("main")
-            .and_then(|window| window.hwnd().ok())
-            .map(|hwnd| hwnd.0 as isize)
+        window.hwnd().ok().map(|handle| handle.0 as isize)
     }
     #[cfg(not(windows))]
     {
-        let _ = app;
+        let _ = window;
         None
     }
+}
+
+fn hwnd_of_label(app: &AppHandle, label: &str) -> Option<isize> {
+    app.get_webview_window(label).and_then(|window| hwnd_of(&window))
 }
 
 #[tauri::command]
@@ -91,20 +93,22 @@ pub async fn fs_exists(paths: Vec<String>) -> Result<Vec<bool>, String> {
 #[tauri::command]
 pub async fn fs_copy(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     paths: Vec<String>,
     dest: String,
 ) -> Result<ops::OpResult, String> {
-    let owner = owner(&app);
+    let owner = hwnd_of(&window);
     blocking(move || ops::transfer(&app, &paths, &dest, ops::Transfer::Copy, owner)).await
 }
 
 #[tauri::command]
 pub async fn fs_move(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     paths: Vec<String>,
     dest: String,
 ) -> Result<ops::OpResult, String> {
-    let owner = owner(&app);
+    let owner = hwnd_of(&window);
     blocking(move || ops::transfer(&app, &paths, &dest, ops::Transfer::Move, owner)).await
 }
 
@@ -202,10 +206,11 @@ pub async fn fs_templates_dir(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub fn fs_watch(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     watcher: State<'_, watch::FolderWatcher>,
     paths: Vec<String>,
 ) -> Result<(), String> {
-    watcher.watch(&app, &paths)
+    watcher.watch(&app, window.label(), &paths)
 }
 
 #[tauri::command]
@@ -257,19 +262,21 @@ pub fn clipboard_has_files() -> bool {
 }
 
 #[tauri::command]
-pub async fn shell_open(app: AppHandle, path: String) -> Result<(), String> {
-    let owner = owner(&app);
+pub async fn shell_open(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    let owner = hwnd_of(&window);
     blocking(move || shell::open(&path, owner)).await
 }
 
 #[tauri::command]
-pub async fn shell_open_with(app: AppHandle, path: String) -> Result<(), String> {
-    on_main(&app, move |app| shell::open_with(&path, owner(app))).await
+pub async fn shell_open_with(app: AppHandle, window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    let label = window.label().to_string();
+    on_main(&app, move |app| shell::open_with(&path, hwnd_of_label(app, &label))).await
 }
 
 #[tauri::command]
-pub async fn shell_properties(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
-    on_main(&app, move |app| shell::properties(&paths, owner(app))).await
+pub async fn shell_properties(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    let label = window.label().to_string();
+    on_main(&app, move |app| shell::properties(&paths, hwnd_of_label(app, &label))).await
 }
 
 #[tauri::command]
@@ -285,11 +292,13 @@ pub async fn shell_open_terminal(path: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn shell_context_menu(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     folder: String,
     paths: Vec<String>,
 ) -> Result<shell::MenuResult, String> {
+    let label = window.label().to_string();
     on_main(&app, move |app| {
-        let owner = owner(app).ok_or("The window is not ready.")?;
+        let owner = hwnd_of_label(app, &label).ok_or("The window is not ready.")?;
         shell::context_menu(&folder, &paths, owner)
     })
     .await

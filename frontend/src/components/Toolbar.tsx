@@ -1,8 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Columns2, Columns3, Eye, EyeOff, Files, FolderOpen, FolderSearch, FolderUp, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
+import { AppWindow, Columns2, Columns3, Eye, EyeOff, Files, FolderOpen, FolderSearch, FolderUp, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
 import { useEffect, useState, type MouseEvent } from "react";
 import type { PreviewPlacement } from "../../../types/app";
+import { openExplorerWindow } from "../lib/app-client";
 import { cn } from "../lib/cn";
+import { messageOf } from "../lib/message";
 import { useExplorerActions } from "../lib/explorer-actions";
 import { useExplorer } from "../lib/explorer-store";
 import { Button } from "./Button";
@@ -206,6 +208,17 @@ export function Toolbar({ paneCount, previewVisible, previewPlacement, showHidde
         <div id="toolbar-settings-group" className="toolbar-action-group flex items-center gap-px px-1">
           <Button id="toolbar-settings" variant="ghost" size="sm" title="Settings (Ctrl+,)" onClick={onSettings} className="ml-2">
             <Settings id="toolbar-settings-icon" className="size-4" aria-hidden="true" />
+          </Button>
+          <Button
+            id="toolbar-new-window"
+            variant="ghost"
+            size="sm"
+            title="New window"
+            onClick={() => {
+              void openExplorerWindow(state.session).catch((caught) => dispatch({ type: "notice", text: messageOf(caught), tone: "error" }));
+            }}
+          >
+            <AppWindow id="toolbar-new-window-icon" className="size-4" aria-hidden="true" />
           </Button>
         </div>
 

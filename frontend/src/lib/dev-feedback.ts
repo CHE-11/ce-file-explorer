@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
 
 const PUSH_DELAY_MS = 300;
@@ -149,17 +150,22 @@ function formatArgs(args: unknown[]) {
     .join(" ");
 }
 
+function reportsDevFeedback() {
+  return import.meta.env.DEV && getCurrentWindow().label === "main";
+}
+
 export function useDevFeedback(input: DevWorkspaceInput) {
   const signature = import.meta.env.DEV ? signatureOf(input) : "";
-  if (import.meta.env.DEV) {
+  const report = reportsDevFeedback();
+  if (report) {
     devBridge().latest = input;
   }
   useEffect(() => {
-    if (!import.meta.env.DEV) {
+    if (!report) {
       return;
     }
     devBridge().schedule();
-  }, [signature]);
+  }, [signature, report]);
 }
 
 function schedulePush() {
