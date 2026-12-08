@@ -6,14 +6,14 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use super::list::{normalize_path, parent_of};
-use super::ops::{self, free_name, MovedPair, OpResult, Transfer};
+use super::ops::{self, MovedPair, OpResult, Transfer, copy_name, free_name};
 use super::progress;
 use crate::storage::walk;
 
@@ -285,12 +285,9 @@ impl<'a> JobHandle<'a> {
         if self.slot_acquired {
             return !self.control.is_cancelled();
         }
-        self.control.set_phase("queued", Some("Waiting in queue".into()), true);
-        let mut queue = self
-            .manager
-            .queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        self.control
+            .set_phase("queued", Some("Waiting in queue".into()), true);
+        let mut queue = self.manager.queue.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             if self.control.is_cancelled() {
                 queue.waiting.retain(|id| *id != self.control.id);
@@ -323,13 +320,10 @@ impl<'a> JobHandle<'a> {
 impl Drop for JobHandle<'_> {
     fn drop(&mut self) {
         if !self.finished {
-            self.control.finish(self.control.is_cancelled(), false, None);
+            self.control
+                .finish(self.control.is_cancelled(), false, None);
         }
-        let mut queue = self
-            .manager
-            .queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut queue = self.manager.queue.lock().unwrap_or_else(|e| e.into_inner());
         if self.slot_acquired && queue.active > 0 {
             queue.active -= 1;
         }
@@ -433,7 +427,12 @@ impl TransferManager {
         self.queue_cv.notify_all();
     }
 
-    pub fn resolve_conflict(&self, job_id: u64, resolution: String, apply_all: bool) -> Result<(), String> {
+    pub fn resolve_conflict(
+        &self,
+        job_id: u64,
+        resolution: String,
+        apply_all: bool,
+    ) -> Result<(), String> {
         let tx = {
             let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
             queue.conflicts.remove(&job_id)
@@ -529,6 +528,7 @@ pub(crate) fn transfer_core(
     let mut dirs_to_create: Vec<String> = Vec::new();
     let mut total_bytes = 0u64;
     let mut top_level_sources: Vec<(String, String, bool)> = Vec::new();
+    let mut reserved_targets: Vec<String> = Vec::new();
 
     for source in &wanted {
         if !control.wait_if_paused() {
@@ -542,7 +542,15 @@ pub(crate) fn transfer_core(
         let Some(entry) = walk::stat(source) else {
             continue;
         };
-        let target_root = walk::join(&dest, item_name(source));
+        let name = item_name(source);
+        let mut target_root = walk::join(&dest, name);
+        // Pasting into the folder an item already lives in makes "name - Copy".
+        let same_folder =
+            parent_of(source).is_some_and(|parent| parent.eq_ignore_ascii_case(&dest));
+        if copy && same_folder {
+            target_root = copy_name(&dest, name, &reserved_targets);
+        }
+        reserved_targets.push(target_root.clone());
         top_level_sources.push((source.clone(), target_root.clone(), entry.is_dir()));
         if entry.is_dir() {
             collect_dir(
@@ -930,6 +938,74 @@ mod tests {
         assert!(!folder.exists());
         assert!(dst.join("bundle").join("a.txt").exists());
         assert_eq!(res.moved_pairs.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pasting_into_the_same_folder_adds_copy_suffix() {
+        let root = std::env::temp_dir().join(format!("ce-transfer-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("Work");
+        let photos = folder.join("Photos");
+        std::fs::create_dir_all(&photos).unwrap();
+        std::fs::write(folder.join("note.txt"), b"original").unwrap();
+        std::fs::write(photos.join("a.txt"), b"inside").unwrap();
+
+        let manager = TransferManager::default();
+        let dest = folder.to_string_lossy().into_owned();
+        let copied = transfer_core(
+            &manager,
+            None,
+            &[folder.join("note.txt").to_string_lossy().into_owned()],
+            &dest,
+            true,
+            None,
+        )
+        .unwrap();
+        assert_eq!(copied.created.len(), 1);
+        assert!(
+            copied.created[0].ends_with(r"note - Copy.txt"),
+            "{}",
+            copied.created[0]
+        );
+        assert_eq!(std::fs::read(folder.join("note.txt")).unwrap(), b"original");
+        assert_eq!(std::fs::read(&copied.created[0]).unwrap(), b"original");
+
+        let again = transfer_core(
+            &manager,
+            None,
+            &[folder.join("note.txt").to_string_lossy().into_owned()],
+            &dest,
+            true,
+            None,
+        )
+        .unwrap();
+        assert!(
+            again.created[0].ends_with(r"note - Copy (2).txt"),
+            "{}",
+            again.created[0]
+        );
+
+        let folder_copy = transfer_core(
+            &manager,
+            None,
+            &[photos.to_string_lossy().into_owned()],
+            &dest,
+            true,
+            None,
+        )
+        .unwrap();
+        assert!(
+            folder_copy.created[0].ends_with(r"Photos - Copy"),
+            "{}",
+            folder_copy.created[0]
+        );
+        assert_eq!(
+            std::fs::read(folder.join("Photos - Copy").join("a.txt")).unwrap(),
+            b"inside"
+        );
+        assert!(photos.join("a.txt").exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }

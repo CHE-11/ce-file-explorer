@@ -23,6 +23,7 @@ export function saveAppSettings(input: {
   density: string;
   explorerDensity: string;
   explorerZoom: number;
+  explorerRowHeight: number;
   fontFamily: string;
   sidebarZoom: number;
   sidebarDensity: string;
@@ -42,6 +43,7 @@ export function patchAppSettings(patch: {
   density?: string;
   explorerDensity?: string;
   explorerZoom?: number;
+  explorerRowHeight?: number;
   fontFamily?: string;
   sidebarZoom?: number;
   sidebarDensity?: string;

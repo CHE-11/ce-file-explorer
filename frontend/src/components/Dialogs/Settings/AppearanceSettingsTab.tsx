@@ -11,7 +11,7 @@ import {
 } from "../../../lib/appearance";
 import { cn } from "../../../lib/cn";
 import { childPath } from "../../../lib/message";
-import { DENSITY_OPTIONS, DENSITY_STEP, GROUP_SPACING_STEP, MAX_DENSITY, MAX_GROUP_SPACING, MIN_DENSITY, MIN_GROUP_SPACING } from "../../../lib/density";
+import { DENSITY_OPTIONS, DENSITY_STEP, EXPLORER_ROW_HEIGHT_STEP, GROUP_SPACING_STEP, MAX_DENSITY, MAX_EXPLORER_ROW_HEIGHT, MAX_GROUP_SPACING, MIN_DENSITY, MIN_EXPLORER_ROW_HEIGHT, MIN_GROUP_SPACING } from "../../../lib/density";
 import { FONT_FAMILY_OPTIONS, type FontFamilyId } from "../../../lib/font-family";
 import { OVERALL_ZOOM_STEP, layoutZoomBaseline, layoutZoomOffsetBounds } from "../../../lib/layout-zoom";
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from "../../../lib/zoom";
@@ -27,6 +27,7 @@ type AppearanceSettingsTabProps = {
   density: number;
   explorerDensity: number;
   explorerZoom: number;
+  explorerRowHeight: number;
   fontFamily: FontFamilyId;
   sidebarZoom: number;
   sidebarDensity: number;
@@ -38,6 +39,7 @@ type AppearanceSettingsTabProps = {
   onDensityChange: (density: number) => void;
   onExplorerDensityChange: (density: number) => void;
   onExplorerZoomChange: (zoom: number) => void;
+  onExplorerRowHeightChange: (height: number) => void;
   onFontFamilyChange: (fontFamily: FontFamilyId) => void;
   onSidebarZoomChange: (zoom: number) => void;
   onSidebarDensityChange: (density: number) => void;
@@ -55,6 +57,7 @@ export function AppearanceSettingsTab({
   density,
   explorerDensity,
   explorerZoom,
+  explorerRowHeight,
   fontFamily,
   sidebarZoom,
   sidebarDensity,
@@ -66,6 +69,7 @@ export function AppearanceSettingsTab({
   onDensityChange,
   onExplorerDensityChange,
   onExplorerZoomChange,
+  onExplorerRowHeightChange,
   onFontFamilyChange,
   onSidebarZoomChange,
   onSidebarDensityChange,
@@ -145,7 +149,7 @@ export function AppearanceSettingsTab({
         <p id="appearance-settings-overall-zoom-hint" className="mt-1 text-xs text-zinc-500">
           {layoutPinned
             ? "These layouts are at opposite limits. Give one of them some room below, and they can move together again."
-            : `0% keeps each layout where it is now. Range ${formatLayoutOffset(layoutBounds.min)} to ${formatLayoutOffset(layoutBounds.max)} in ${OVERALL_ZOOM_STEP}% steps. Group spacing keeps its own pixel gap.`}
+            : `0% keeps each layout where it is now. Range ${formatLayoutOffset(layoutBounds.min)} to ${formatLayoutOffset(layoutBounds.max)} in ${OVERALL_ZOOM_STEP}% steps. Group spacing and row height keep their own pixel sizes.`}
         </p>
       </SettingsSection>
 
@@ -230,7 +234,7 @@ export function AppearanceSettingsTab({
         </p>
       </SettingsSection>
 
-      <SettingsSection id="appearance-settings-explorer" title="Explorer layout" hint="Text size and spacing for the file list and thumbnail view.">
+      <SettingsSection id="appearance-settings-explorer" title="Explorer layout" hint="Text size and spacing for the file list and thumbnail view. Row height sets how tall each file row is.">
         <label
           id="appearance-settings-explorer-zoom-label"
           htmlFor="appearance-settings-explorer-zoom"
@@ -312,6 +316,37 @@ export function AppearanceSettingsTab({
         </div>
         <p id="appearance-settings-explorer-density-hint" className="mt-1 text-xs text-zinc-500">
           Lower is tighter. Range {MIN_DENSITY}%–{MAX_DENSITY}% in {DENSITY_STEP}% steps.
+        </p>
+
+        <label
+          id="appearance-settings-explorer-row-height-label"
+          htmlFor="appearance-settings-explorer-row-height"
+          className="mt-4 mb-1 block text-xs font-medium text-zinc-400"
+        >
+          Row height
+        </label>
+        <div id="appearance-settings-explorer-row-height-row" className="flex items-center gap-3">
+          <input
+            id="appearance-settings-explorer-row-height"
+            type="range"
+            min={MIN_EXPLORER_ROW_HEIGHT}
+            max={MAX_EXPLORER_ROW_HEIGHT}
+            step={EXPLORER_ROW_HEIGHT_STEP}
+            value={explorerRowHeight}
+            disabled={busy}
+            aria-valuemin={MIN_EXPLORER_ROW_HEIGHT}
+            aria-valuemax={MAX_EXPLORER_ROW_HEIGHT}
+            aria-valuenow={explorerRowHeight}
+            aria-valuetext={`${explorerRowHeight} pixels`}
+            onChange={(event) => onExplorerRowHeightChange(Number(event.target.value))}
+            className="w-full accent-sky-500 disabled:opacity-50"
+          />
+          <span id="appearance-settings-explorer-row-height-value" className="w-12 shrink-0 text-right text-sm text-zinc-200 tabular-nums">
+            {explorerRowHeight}px
+          </span>
+        </div>
+        <p id="appearance-settings-explorer-row-height-hint" className="mt-1 text-xs text-zinc-500">
+          Height of each file row. Range {MIN_EXPLORER_ROW_HEIGHT}–{MAX_EXPLORER_ROW_HEIGHT} px.
         </p>
       </SettingsSection>
 

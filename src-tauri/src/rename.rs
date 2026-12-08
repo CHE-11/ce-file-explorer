@@ -59,15 +59,16 @@ pub struct RenameRow {
 pub fn preview(plan: RenamePlan) -> Vec<RenameRow> {
     let items = items_of(&plan.paths, plan.roots_only);
     let width = plan.pad.clamp(1, 6) as usize;
-    let compiled_regex: Result<Option<Regex>, String> = if plan.kind == "regex" && !plan.text.is_empty() {
-        RegexBuilder::new(&plan.text)
-            .case_insensitive(plan.case_insensitive)
-            .build()
-            .map(Some)
-            .map_err(|err| format!("Invalid regex: {err}"))
-    } else {
-        Ok(None)
-    };
+    let compiled_regex: Result<Option<Regex>, String> =
+        if plan.kind == "regex" && !plan.text.is_empty() {
+            RegexBuilder::new(&plan.text)
+                .case_insensitive(plan.case_insensitive)
+                .build()
+                .map(Some)
+                .map_err(|err| format!("Invalid regex: {err}"))
+        } else {
+            Ok(None)
+        };
 
     if let Err(regex_error) = compiled_regex {
         return items
@@ -97,13 +98,7 @@ pub fn preview(plan: RenamePlan) -> Vec<RenameRow> {
                     .unwrap_or_else(|| Path::new(""))
                     .join(&edit.name);
             }
-            planned_name_v2(
-                path,
-                &plan,
-                compiled_regex.as_ref(),
-                number,
-                width,
-            )
+            planned_name_v2(path, &plan, compiled_regex.as_ref(), number, width)
         })
         .collect();
     items
@@ -372,7 +367,11 @@ fn expand_tokens(
         out = out.replace("{parent}", parent_name);
     }
 
-    if out.contains("{date}") || out.contains("{modified}") || out.contains("{datetime}") || out.contains("{created}") {
+    if out.contains("{date}")
+        || out.contains("{modified}")
+        || out.contains("{datetime}")
+        || out.contains("{created}")
+    {
         let meta = std::fs::metadata(path).ok();
         let mod_time = meta
             .as_ref()
@@ -469,10 +468,7 @@ pub fn transform_case(input: &str, mode: &str) -> String {
             if words.is_empty() {
                 input.to_string()
             } else {
-                words
-                    .iter()
-                    .map(|w| capitalize_word(w))
-                    .collect::<String>()
+                words.iter().map(|w| capitalize_word(w)).collect::<String>()
             }
         }
         _ => input.to_string(),
@@ -495,9 +491,7 @@ fn split_words(input: &str) -> Vec<String> {
         let next = chars.get(i + 1).copied();
         let boundary = if let Some(p) = prev {
             (p.is_lowercase() && ch.is_uppercase())
-                || (p.is_uppercase()
-                    && ch.is_uppercase()
-                    && next.is_some_and(|n| n.is_lowercase()))
+                || (p.is_uppercase() && ch.is_uppercase() && next.is_some_and(|n| n.is_lowercase()))
                 || (p.is_ascii_digit() && ch.is_alphabetic())
         } else {
             false
@@ -577,7 +571,12 @@ fn judge(path: &Path, target: &Path, files: &[PathBuf], targets: &[PathBuf]) -> 
             message: problem,
         };
     }
-    if targets.iter().filter(|item| path_eq_ci(item, target)).count() > 1 {
+    if targets
+        .iter()
+        .filter(|item| path_eq_ci(item, target))
+        .count()
+        > 1
+    {
         return RenameRow {
             from,
             to,
@@ -635,7 +634,10 @@ fn illegal_name(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{illegal_name, items_of, planned_name, planned_name_v2, renamed_label, transform_case, RenamePlan};
+    use super::{
+        RenamePlan, illegal_name, items_of, planned_name, planned_name_v2, renamed_label,
+        transform_case,
+    };
     use image::{ImageBuffer, Rgba};
     use regex::Regex;
     use std::path::{Path, PathBuf};
@@ -699,11 +701,26 @@ mod tests {
             "beach-2024.jpg"
         );
 
-        assert_eq!(transform_case("helloWorld_fileName", "snake"), "hello_world_file_name");
-        assert_eq!(transform_case("helloWorld_fileName", "kebab"), "hello-world-file-name");
-        assert_eq!(transform_case("hello_world-file", "title"), "Hello World File");
-        assert_eq!(transform_case("hello_world_file", "camel"), "helloWorldFile");
-        assert_eq!(transform_case("hello_world_file", "pascal"), "HelloWorldFile");
+        assert_eq!(
+            transform_case("helloWorld_fileName", "snake"),
+            "hello_world_file_name"
+        );
+        assert_eq!(
+            transform_case("helloWorld_fileName", "kebab"),
+            "hello-world-file-name"
+        );
+        assert_eq!(
+            transform_case("hello_world-file", "title"),
+            "Hello World File"
+        );
+        assert_eq!(
+            transform_case("hello_world_file", "camel"),
+            "helloWorldFile"
+        );
+        assert_eq!(
+            transform_case("hello_world_file", "pascal"),
+            "HelloWorldFile"
+        );
     }
 
     #[test]

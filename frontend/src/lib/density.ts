@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 export const DENSITY_KEY = "ce-file-explorer.density";
 export const DENSITY_EVENT = "ce-file-explorer-density";
 export const EXPLORER_DENSITY_KEY = "ce-file-explorer.explorer-density";
@@ -11,6 +13,13 @@ export const MIN_GROUP_SPACING = 0;
 export const MAX_GROUP_SPACING = 32;
 export const GROUP_SPACING_STEP = 1;
 export const DEFAULT_GROUP_SPACING = 8;
+
+export const EXPLORER_ROW_HEIGHT_KEY = "ce-file-explorer.explorer-row-height";
+export const EXPLORER_ROW_HEIGHT_EVENT = "ce-file-explorer-explorer-row-height";
+export const MIN_EXPLORER_ROW_HEIGHT = 16;
+export const MAX_EXPLORER_ROW_HEIGHT = 72;
+export const EXPLORER_ROW_HEIGHT_STEP = 1;
+export const DEFAULT_EXPLORER_ROW_HEIGHT = 24;
 
 export const MIN_DENSITY = 50;
 export const MAX_DENSITY = 150;
@@ -210,4 +219,69 @@ export function publishGroupSpacing(value: string | number) {
   applyGroupSpacing(next);
   rememberGroupSpacing(next);
   return next;
+}
+
+export function clampExplorerRowHeight(value: number) {
+  if (!Number.isFinite(value) || value <= 0) {
+    return DEFAULT_EXPLORER_ROW_HEIGHT;
+  }
+  const stepped = Math.round(value / EXPLORER_ROW_HEIGHT_STEP) * EXPLORER_ROW_HEIGHT_STEP;
+  return Math.min(MAX_EXPLORER_ROW_HEIGHT, Math.max(MIN_EXPLORER_ROW_HEIGHT, stepped));
+}
+
+export function normalizeExplorerRowHeight(value: string | number | null | undefined) {
+  if (typeof value === "number") {
+    return clampExplorerRowHeight(value);
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    return clampExplorerRowHeight(Number(value));
+  }
+  return DEFAULT_EXPLORER_ROW_HEIGHT;
+}
+
+function readExplorerRowHeightStored() {
+  try {
+    return localStorage.getItem(EXPLORER_ROW_HEIGHT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function readExplorerRowHeight() {
+  return normalizeExplorerRowHeight(readExplorerRowHeightStored());
+}
+
+export function applyExplorerRowHeight(height: number) {
+  const next = clampExplorerRowHeight(height);
+  document.documentElement.style.setProperty("--explorer-row-height", `${next}px`);
+}
+
+function rememberExplorerRowHeight(height: number) {
+  try {
+    localStorage.setItem(EXPLORER_ROW_HEIGHT_KEY, String(height));
+  } catch {
+    // Ignore quota and private-mode failures; the height still applies for this session.
+  }
+  window.dispatchEvent(new CustomEvent(EXPLORER_ROW_HEIGHT_EVENT, { detail: height }));
+}
+
+export function publishExplorerRowHeight(value: string | number) {
+  const next = normalizeExplorerRowHeight(value);
+  applyExplorerRowHeight(next);
+  rememberExplorerRowHeight(next);
+  return next;
+}
+
+/** The saved row height, updated while the appearance slider is moving. */
+export function useExplorerRowHeight() {
+  const [height, setHeight] = useState(readExplorerRowHeight);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<number>).detail;
+      setHeight(typeof detail === "number" ? normalizeExplorerRowHeight(detail) : readExplorerRowHeight());
+    };
+    window.addEventListener(EXPLORER_ROW_HEIGHT_EVENT, onChange);
+    return () => window.removeEventListener(EXPLORER_ROW_HEIGHT_EVENT, onChange);
+  }, []);
+  return height;
 }

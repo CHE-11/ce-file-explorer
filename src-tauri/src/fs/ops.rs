@@ -66,20 +66,67 @@ pub fn check_name(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
+/// The file stem and its extension. A leading dot, as in `.gitignore`, is part of the stem.
+fn split_stem(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(index) if index > 0 => (&name[..index], &name[index..]),
+        _ => (name, ""),
+    }
+}
+
+fn path_taken(path: &str, reserved: &[String]) -> bool {
+    reserved.iter().any(|item| item.eq_ignore_ascii_case(path)) || walk::stat(path).is_some()
+}
+
 /// Picks `name`, then `name (2)`, `name (3)` and so on until one is free.
 pub fn free_name(folder: &str, name: &str) -> String {
     let candidate = walk::join(folder, name);
     if walk::stat(&candidate).is_none() {
         return candidate;
     }
-    let (stem, extension) = match name.rfind('.') {
-        Some(index) if index > 0 => (&name[..index], &name[index..]),
-        _ => (name, ""),
-    };
+    let (stem, extension) = split_stem(name);
     (2..)
         .map(|n| walk::join(folder, &format!("{stem} ({n}){extension}")))
         .find(|path| walk::stat(path).is_none())
         .unwrap_or(candidate)
+}
+
+/// Windows same-folder copy: `Report - Copy.txt`, then `Report - Copy (2).txt`.
+///
+/// `reserved` holds paths this batch already claimed but has not created yet.
+pub fn copy_name(folder: &str, name: &str, reserved: &[String]) -> String {
+    let (stem, extension) = split_stem(name);
+    let candidate = |index: u32| {
+        let suffix = if index <= 1 {
+            " - Copy".to_string()
+        } else {
+            format!(" - Copy ({index})")
+        };
+        walk::join(folder, &format!("{stem}{suffix}{extension}"))
+    };
+    let first = candidate(1);
+    if !path_taken(&first, reserved) {
+        return first;
+    }
+    (2..)
+        .map(candidate)
+        .find(|path| !path_taken(path, reserved))
+        .unwrap_or(first)
+}
+
+/// Destination of one queued item. With `rename_on_collision`, a taken name gets ` - Copy`.
+pub(crate) fn destination_for(
+    dest: &str,
+    name: &str,
+    rename_on_collision: bool,
+    reserved: &[String],
+) -> String {
+    let direct = walk::join(dest, name);
+    if rename_on_collision && path_taken(&direct, reserved) {
+        copy_name(dest, name, reserved)
+    } else {
+        direct
+    }
 }
 
 pub fn rename(path: &str, new_name: &str) -> Result<String, String> {
@@ -402,7 +449,7 @@ pub fn transfer(
 
 #[cfg(test)]
 mod tests {
-    use super::{Transfer, check_name, plan};
+    use super::{Transfer, check_name, copy_name, plan};
 
     #[test]
     fn names_follow_windows_rules() {
@@ -436,5 +483,32 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(plan(&sources, r"C:\Work", Transfer::Copy).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn same_folder_names_use_copy_suffix() {
+        let root = std::env::temp_dir().join(format!("ce-copy-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let folder = root.to_string_lossy().into_owned();
+        std::fs::write(root.join("note.txt"), b"a").unwrap();
+        std::fs::create_dir(root.join("Photos")).unwrap();
+
+        let first = copy_name(&folder, "note.txt", &[]);
+        assert!(first.ends_with(r"note - Copy.txt"), "{first}");
+        std::fs::write(&first, b"b").unwrap();
+        let second = copy_name(&folder, "note.txt", &[]);
+        assert!(second.ends_with(r"note - Copy (2).txt"), "{second}");
+
+        let pending = copy_name(&folder, "other.txt", &[]);
+        let held_back = copy_name(&folder, "other.txt", &[pending]);
+        assert!(held_back.ends_with(r"other - Copy (2).txt"), "{held_back}");
+
+        let folder_copy = copy_name(&folder, "Photos", &[]);
+        assert!(folder_copy.ends_with(r"Photos - Copy"), "{folder_copy}");
+        let dotted = copy_name(&folder, ".gitignore", &[]);
+        assert!(dotted.ends_with(r".gitignore - Copy"), "{dotted}");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

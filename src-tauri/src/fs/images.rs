@@ -99,8 +99,8 @@ fn transform_one(path: &str, req: &ImageTransformRequest) -> Result<String, Stri
         .unwrap_or("image");
     let (format, ext) = target_format(&req.format, src_path)?;
 
-    let mut img = image::open(walk::long_path(path))
-        .map_err(|err| format!("Couldn't open image: {err}"))?;
+    let mut img =
+        image::open(walk::long_path(path)).map_err(|err| format!("Couldn't open image: {err}"))?;
     let (orig_w, orig_h) = img.dimensions();
 
     if let Some(pct) = req.scale_percent {

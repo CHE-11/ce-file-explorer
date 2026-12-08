@@ -35,7 +35,7 @@ function isTyping(target: EventTarget | null) {
 }
 
 function dialogOpen(state: ExplorerState) {
-  return state.settingsOpen || state.deepSearchOpen || state.contextMenuEditor || state.confirm !== null || state.batchRename !== null || state.bleach !== null || state.alias !== null || state.pasteUrl !== null || state.newItem !== null || state.shortcut !== null;
+  return state.settingsOpen || state.deepSearchOpen || state.folderRulesOpen || state.contextMenuEditor || state.confirm !== null || state.batchRename !== null || state.bleach !== null || state.alias !== null || state.pasteUrl !== null || state.newItem !== null || state.shortcut !== null;
 }
 
 /** Ctrl+N, Ctrl+Shift+N, and Alt+N for the active pane. */

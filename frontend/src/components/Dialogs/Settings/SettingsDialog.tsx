@@ -14,7 +14,7 @@ import {
 import { appExecutable, appSettings, appVersion, previewAppSettings, revealPath, saveAppSettings, saveExplorerSettings } from "../../../lib/app-client";
 import { cn } from "../../../lib/cn";
 import { messageOf, pickedFolderPath } from "../../../lib/message";
-import { normalizeDensity, normalizeGroupSpacing, publishDensity, publishExplorerDensity, publishGroupSpacing, publishSidebarDensity, readDensity, readExplorerDensity, readGroupSpacing, readSidebarDensity } from "../../../lib/density";
+import { normalizeDensity, normalizeExplorerRowHeight, normalizeGroupSpacing, publishDensity, publishExplorerDensity, publishExplorerRowHeight, publishGroupSpacing, publishSidebarDensity, readDensity, readExplorerDensity, readExplorerRowHeight, readGroupSpacing, readSidebarDensity } from "../../../lib/density";
 import { normalizeFontFamily, publishFontFamily, readFontFamily, type FontFamilyId } from "../../../lib/font-family";
 import { useExplorer } from "../../../lib/explorer-store";
 import { clampLayoutZoomOffset, layoutZoomAtOffset, layoutZoomBaseline, layoutZoomOffsetBounds } from "../../../lib/layout-zoom";
@@ -41,6 +41,7 @@ type SettingsSnapshot = {
   density: number;
   explorerDensity: number;
   explorerZoom: number;
+  explorerRowHeight: number;
   fontFamily: FontFamilyId;
   sidebarZoom: number;
   sidebarDensity: number;
@@ -63,6 +64,7 @@ function sameAppearance(left: SettingsSnapshot, right: SettingsSnapshot) {
     left.density === right.density &&
     left.explorerDensity === right.explorerDensity &&
     left.explorerZoom === right.explorerZoom &&
+    left.explorerRowHeight === right.explorerRowHeight &&
     left.fontFamily === right.fontFamily &&
     left.sidebarZoom === right.sidebarZoom &&
     left.sidebarDensity === right.sidebarDensity &&
@@ -88,6 +90,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
   const [density, setDensity] = useState(readDensity);
   const [explorerDensity, setExplorerDensity] = useState(readExplorerDensity);
   const [explorerZoom, setExplorerZoom] = useState(readExplorerZoom);
+  const [explorerRowHeight, setExplorerRowHeight] = useState(readExplorerRowHeight);
   const [fontFamily, setFontFamily] = useState<FontFamilyId>(readFontFamily);
   const [sidebarZoom, setSidebarZoom] = useState(readSidebarZoom);
   const [sidebarDensity, setSidebarDensity] = useState(readSidebarDensity);
@@ -106,6 +109,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     density: readDensity(),
     explorerDensity: readExplorerDensity(),
     explorerZoom: readExplorerZoom(),
+    explorerRowHeight: readExplorerRowHeight(),
     fontFamily: readFontFamily(),
     sidebarZoom: readSidebarZoom(),
     sidebarDensity: readSidebarDensity(),
@@ -130,6 +134,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
       density: readDensity(),
       explorerDensity: readExplorerDensity(),
       explorerZoom: readExplorerZoom(),
+      explorerRowHeight: readExplorerRowHeight(),
       fontFamily: readFontFamily(),
       sidebarZoom: readSidebarZoom(),
       sidebarDensity: readSidebarDensity(),
@@ -152,6 +157,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               density: normalizeDensity(settings.density),
               explorerDensity: normalizeDensity(settings.explorerDensity),
               explorerZoom: clampZoom(settings.explorerZoom),
+              explorerRowHeight: normalizeExplorerRowHeight(settings.explorerRowHeight),
               fontFamily: normalizeFontFamily(settings.fontFamily),
               sidebarZoom: clampZoom(settings.sidebarZoom),
               sidebarDensity: normalizeDensity(settings.sidebarDensity),
@@ -166,6 +172,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               density: readDensity(),
               explorerDensity: readExplorerDensity(),
               explorerZoom: readExplorerZoom(),
+              explorerRowHeight: readExplorerRowHeight(),
               fontFamily: readFontFamily(),
               sidebarZoom: readSidebarZoom(),
               sidebarDensity: readSidebarDensity(),
@@ -184,6 +191,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
         setDensity(snapshot.density);
         setExplorerDensity(snapshot.explorerDensity);
         setExplorerZoom(snapshot.explorerZoom);
+        setExplorerRowHeight(snapshot.explorerRowHeight);
         setFontFamily(snapshot.fontFamily);
         setSidebarZoom(snapshot.sidebarZoom);
         setSidebarDensity(snapshot.sidebarDensity);
@@ -196,6 +204,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
           publishDensity(snapshot.density);
           publishExplorerDensity(snapshot.explorerDensity);
           publishExplorerZoom(snapshot.explorerZoom);
+          publishExplorerRowHeight(snapshot.explorerRowHeight);
           publishFontFamily(snapshot.fontFamily);
           publishSidebarZoom(snapshot.sidebarZoom);
           publishSidebarDensity(snapshot.sidebarDensity);
@@ -231,6 +240,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     publishDensity(opened.current.density);
     publishExplorerDensity(opened.current.explorerDensity);
     publishExplorerZoom(opened.current.explorerZoom);
+    publishExplorerRowHeight(opened.current.explorerRowHeight);
     publishFontFamily(opened.current.fontFamily);
     publishSidebarZoom(opened.current.sidebarZoom);
     publishSidebarDensity(opened.current.sidebarDensity);
@@ -289,7 +299,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
   };
 
   const current: SettingsSnapshot | null = explorer
-    ? { folder, zoom, density, explorerDensity, explorerZoom, fontFamily, sidebarZoom, sidebarDensity, sidebarGroupSpacing, theme, colorMode, explorer }
+    ? { folder, zoom, density, explorerDensity, explorerZoom, explorerRowHeight, fontFamily, sidebarZoom, sidebarDensity, sidebarGroupSpacing, theme, colorMode, explorer }
     : null;
   const appearanceDirty = loaded !== null && current !== null && !sameAppearance(loaded, current);
   const explorerDirty = loaded !== null && explorer !== null && !sameExplorer(loaded.explorer, explorer);
@@ -304,6 +314,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
         density: String(density),
         explorerDensity: String(explorerDensity),
         explorerZoom,
+        explorerRowHeight,
         fontFamily,
         sidebarZoom,
         sidebarDensity: String(sidebarDensity),
@@ -319,6 +330,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
       publishDensity(saved.density);
       publishExplorerDensity(saved.explorerDensity);
       publishExplorerZoom(saved.explorerZoom);
+      publishExplorerRowHeight(saved.explorerRowHeight);
       publishFontFamily(saved.fontFamily);
       publishSidebarZoom(saved.sidebarZoom);
       publishSidebarDensity(saved.sidebarDensity);
@@ -421,6 +433,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               density={density}
               explorerDensity={explorerDensity}
               explorerZoom={explorerZoom}
+              explorerRowHeight={explorerRowHeight}
               fontFamily={fontFamily}
               sidebarZoom={sidebarZoom}
               sidebarDensity={sidebarDensity}
@@ -432,6 +445,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               onDensityChange={(next) => setDensity(publishDensity(next))}
               onExplorerDensityChange={(next) => setExplorerDensity(publishExplorerDensity(next))}
               onExplorerZoomChange={(next) => setExplorerZoom(publishExplorerZoom(next))}
+              onExplorerRowHeightChange={(next) => setExplorerRowHeight(publishExplorerRowHeight(next))}
               onFontFamilyChange={(next) => setFontFamily(publishFontFamily(next))}
               onSidebarZoomChange={(next) => setSidebarZoom(publishSidebarZoom(next))}
               onSidebarDensityChange={(next) => setSidebarDensity(publishSidebarDensity(next))}

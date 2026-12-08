@@ -48,7 +48,9 @@ impl FolderWatcher {
             });
         }
         let inner = guard.as_mut().expect("watcher was just created");
-        inner.by_owner.insert(owner.to_string(), wanted_paths(folders));
+        inner
+            .by_owner
+            .insert(owner.to_string(), wanted_paths(folders));
         apply_watches(inner);
         Ok(())
     }
@@ -154,6 +156,9 @@ mod tests {
         );
         assert_eq!(union_paths(&by_owner).len(), 2);
         by_owner.remove("explorer-2");
-        assert_eq!(union_paths(&by_owner), HashSet::from([PathBuf::from(r"C:\one")]));
+        assert_eq!(
+            union_paths(&by_owner),
+            HashSet::from([PathBuf::from(r"C:\one")])
+        );
     }
 }

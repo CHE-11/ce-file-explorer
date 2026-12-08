@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Columns2, Columns3, Command, Eye, EyeOff, Files, FolderOpen, FolderSearch, FolderUp, History, Inbox, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
+import { AppWindow, Columns2, Columns3, Command, Eye, EyeOff, Files, FolderCog, FolderOpen, FolderSearch, FolderUp, History, Inbox, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
 import { useEffect, useState, type MouseEvent } from "react";
 import type { PreviewPlacement } from "../../../types/app";
 import { openExplorerWindow } from "../lib/app-client";
@@ -99,6 +99,9 @@ export function Toolbar({ paneCount, previewVisible, previewPlacement, showHidde
           </div>
           <Button id="toolbar-deep-search" variant="ghost" size="sm" title="Deep Search (Ctrl+Shift+F)" onClick={() => dispatch({ type: "deepSearch", open: true })} className="pointer-events-auto">
             <FolderSearch id="toolbar-deep-search-icon" className="size-4" aria-hidden="true" />
+          </Button>
+          <Button id="toolbar-folder-rules" variant="ghost" size="sm" title="Folder Rules" onClick={() => dispatch({ type: "folderRules", open: true })} className="pointer-events-auto">
+            <FolderCog id="toolbar-folder-rules-icon" className="size-4" aria-hidden="true" />
           </Button>
           <Button id="toolbar-command-palette" variant="ghost" size="sm" title="Command Palette (Ctrl+K)" onClick={() => dispatch({ type: "commandPalette", open: true })} className="pointer-events-auto">
             <Command id="toolbar-command-palette-icon" className="size-4" aria-hidden="true" />

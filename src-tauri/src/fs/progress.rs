@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use super::ops::OpResult;
+use super::ops::{self, OpResult};
 use crate::storage::walk;
 
 const EVENT: &str = "transfer-progress";
@@ -475,6 +475,8 @@ fn run_shell(
             .map_err(|_| format!("{dest} is not a folder Windows can open."))?;
         let mut queued = 0usize;
         let mut missing = Vec::new();
+        let mut expected = Vec::with_capacity(sources.len());
+        let mut reserved = Vec::new();
         for source in sources {
             let wide = crate::storage::wide(source);
             let item: Result<IShellItem, _> =
@@ -490,6 +492,10 @@ fn run_shell(
             };
             if queued_ok.is_ok() {
                 queued += 1;
+                let landed =
+                    ops::destination_for(dest, item_name(source), rename_on_collision, &reserved);
+                reserved.push(landed.clone());
+                expected.push(landed);
             }
         }
         if queued == 0 {
@@ -510,9 +516,8 @@ fn run_shell(
                 return Err(error.message().to_string());
             }
         }
-        let created = sources
-            .iter()
-            .map(|source| walk::join(dest, item_name(source)))
+        let created = expected
+            .into_iter()
             .filter(|path| walk::stat(path).is_some())
             .collect();
         Ok((created, aborted))

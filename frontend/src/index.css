@@ -56,6 +56,7 @@
   --density: 1;
   --explorer-density: 1;
   --explorer-font-scale: 1;
+  --explorer-row-height: 24px;
   --sidebar-font-scale: 1;
   --sidebar-density: 1;
   --app-font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;

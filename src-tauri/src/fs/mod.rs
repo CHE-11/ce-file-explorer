@@ -58,7 +58,8 @@ fn hwnd_of(window: &tauri::WebviewWindow) -> Option<isize> {
 }
 
 fn hwnd_of_label(app: &AppHandle, label: &str) -> Option<isize> {
-    app.get_webview_window(label).and_then(|window| hwnd_of(&window))
+    app.get_webview_window(label)
+        .and_then(|window| hwnd_of(&window))
 }
 
 #[tauri::command]
@@ -114,7 +115,8 @@ pub async fn fs_copy(
     let owner = hwnd_of(&window);
     let manager = Arc::clone(&manager);
     let use_in_app = in_app.unwrap_or(true);
-    blocking(move || transfer::run_transfer(&manager, &app, &paths, &dest, true, use_in_app, owner)).await
+    blocking(move || transfer::run_transfer(&manager, &app, &paths, &dest, true, use_in_app, owner))
+        .await
 }
 
 #[tauri::command]
@@ -129,7 +131,10 @@ pub async fn fs_move(
     let owner = hwnd_of(&window);
     let manager = Arc::clone(&manager);
     let use_in_app = in_app.unwrap_or(true);
-    blocking(move || transfer::run_transfer(&manager, &app, &paths, &dest, false, use_in_app, owner)).await
+    blocking(move || {
+        transfer::run_transfer(&manager, &app, &paths, &dest, false, use_in_app, owner)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -385,15 +390,29 @@ pub async fn shell_open(window: tauri::WebviewWindow, path: String) -> Result<()
 }
 
 #[tauri::command]
-pub async fn shell_open_with(app: AppHandle, window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+pub async fn shell_open_with(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<(), String> {
     let label = window.label().to_string();
-    on_main(&app, move |app| shell::open_with(&path, hwnd_of_label(app, &label))).await
+    on_main(&app, move |app| {
+        shell::open_with(&path, hwnd_of_label(app, &label))
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn shell_properties(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+pub async fn shell_properties(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    paths: Vec<String>,
+) -> Result<(), String> {
     let label = window.label().to_string();
-    on_main(&app, move |app| shell::properties(&paths, hwnd_of_label(app, &label))).await
+    on_main(&app, move |app| {
+        shell::properties(&paths, hwnd_of_label(app, &label))
+    })
+    .await
 }
 
 #[tauri::command]

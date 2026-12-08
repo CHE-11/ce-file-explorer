@@ -21,6 +21,9 @@ const DEFAULT_COLOR_MODE: &str = "dark";
 const DEFAULT_DENSITY: &str = "100";
 const DEFAULT_GROUP_SPACING: u32 = 8;
 const MAX_GROUP_SPACING: u32 = 32;
+const DEFAULT_EXPLORER_ROW_HEIGHT: u32 = 24;
+const MIN_EXPLORER_ROW_HEIGHT: u32 = 16;
+const MAX_EXPLORER_ROW_HEIGHT: u32 = 72;
 const MIN_DENSITY: u32 = 50;
 const MAX_DENSITY: u32 = 150;
 const DENSITY_STEP: u32 = 5;
@@ -672,6 +675,7 @@ pub struct AppSettings {
     pub density: String,
     pub explorer_density: String,
     pub explorer_zoom: u32,
+    pub explorer_row_height: u32,
     pub font_family: String,
     pub sidebar_zoom: u32,
     pub sidebar_density: String,
@@ -688,6 +692,7 @@ pub struct AppSettingsPatch {
     pub density: Option<String>,
     pub explorer_density: Option<String>,
     pub explorer_zoom: Option<u32>,
+    pub explorer_row_height: Option<u32>,
     pub font_family: Option<String>,
     pub sidebar_zoom: Option<u32>,
     pub sidebar_density: Option<String>,
@@ -705,6 +710,9 @@ struct PortableFile {
     /// 0 when an older file has no explorer text size. Normalize copies `font_zoom`.
     #[serde(default)]
     explorer_zoom: u32,
+    /// Missing on an older file. Rows use the built-in height.
+    #[serde(default = "default_explorer_row_height")]
+    explorer_row_height: u32,
     font_family: String,
     #[serde(default = "default_group_spacing")]
     sidebar_group_spacing: u32,
@@ -713,6 +721,9 @@ struct PortableFile {
     theme: String,
     color_mode: String,
     deep_search: crate::deep_search::DeepSearchFile,
+    /// Watching is on and no folders are listed when an older file omits this.
+    #[serde(default)]
+    folder_rules: crate::folder_rules::FolderRulesFile,
     explorer: ExplorerFile,
 }
 
@@ -723,6 +734,7 @@ impl Default for PortableFile {
             density: DEFAULT_DENSITY.to_string(),
             explorer_density: DEFAULT_DENSITY.to_string(),
             explorer_zoom: DEFAULT_ZOOM,
+            explorer_row_height: DEFAULT_EXPLORER_ROW_HEIGHT,
             font_family: DEFAULT_FONT_FAMILY.to_string(),
             sidebar_group_spacing: DEFAULT_GROUP_SPACING,
             sidebar_zoom: DEFAULT_ZOOM,
@@ -730,6 +742,7 @@ impl Default for PortableFile {
             theme: DEFAULT_THEME.to_string(),
             color_mode: DEFAULT_COLOR_MODE.to_string(),
             deep_search: crate::deep_search::DeepSearchFile::default(),
+            folder_rules: crate::folder_rules::FolderRulesFile::default(),
             explorer: ExplorerFile::default(),
         }
     }
@@ -774,6 +787,7 @@ pub struct Appearance {
     pub density: String,
     pub explorer_density: String,
     pub explorer_zoom: u32,
+    pub explorer_row_height: u32,
     pub font_family: String,
     pub sidebar_zoom: u32,
     pub sidebar_density: String,
@@ -788,6 +802,7 @@ impl Appearance {
         file.density = self.density;
         file.explorer_density = self.explorer_density;
         file.explorer_zoom = self.explorer_zoom;
+        file.explorer_row_height = self.explorer_row_height;
         file.font_family = self.font_family;
         file.sidebar_zoom = self.sidebar_zoom;
         file.sidebar_density = self.sidebar_density;
@@ -867,6 +882,7 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         && patch.density.is_none()
         && patch.explorer_density.is_none()
         && patch.explorer_zoom.is_none()
+        && patch.explorer_row_height.is_none()
         && patch.font_family.is_none()
         && patch.sidebar_zoom.is_none()
         && patch.sidebar_density.is_none()
@@ -880,6 +896,7 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         let density = patch.density.as_deref().map(normalize_density);
         let explorer_density = patch.explorer_density.as_deref().map(normalize_density);
         let explorer_zoom = patch.explorer_zoom.map(clamp_zoom);
+        let explorer_row_height = patch.explorer_row_height.map(clamp_explorer_row_height);
         let font_family = patch.font_family.as_deref().map(normalize_font_family);
         let sidebar_zoom = patch.sidebar_zoom.map(clamp_zoom);
         let sidebar_density = patch.sidebar_density.as_deref().map(normalize_density);
@@ -896,6 +913,9 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
             }
             if let Some(explorer_zoom) = explorer_zoom {
                 write_local_value(app, "explorerZoom", json!(explorer_zoom))?;
+            }
+            if let Some(explorer_row_height) = explorer_row_height {
+                write_local_value(app, "explorerRowHeight", json!(explorer_row_height))?;
             }
             if let Some(font_family) = font_family {
                 write_local_value(app, "fontFamily", json!(font_family))?;
@@ -924,6 +944,9 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         }
         if let Some(explorer_zoom) = explorer_zoom {
             file.explorer_zoom = explorer_zoom;
+        }
+        if let Some(explorer_row_height) = explorer_row_height {
+            file.explorer_row_height = explorer_row_height;
         }
         if let Some(font_family) = font_family {
             file.font_family = font_family;
@@ -1031,6 +1054,7 @@ fn view_of(loaded: &Loaded) -> AppSettings {
         density: file.density.clone(),
         explorer_density: file.explorer_density.clone(),
         explorer_zoom: file.explorer_zoom,
+        explorer_row_height: file.explorer_row_height,
         font_family: file.font_family.clone(),
         sidebar_zoom: file.sidebar_zoom,
         sidebar_density: file.sidebar_density.clone(),
@@ -1051,6 +1075,9 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
         density: json_string(section("density")).unwrap_or_else(|| DEFAULT_DENSITY.to_string()),
         explorer_density: json_string(section("explorerDensity")).unwrap_or_default(),
         explorer_zoom: json_u32(section("explorerZoom")).unwrap_or(0),
+        explorer_row_height: json_u32(section("explorerRowHeight"))
+            .map(clamp_explorer_row_height)
+            .unwrap_or(DEFAULT_EXPLORER_ROW_HEIGHT),
         font_family: json_string(section("fontFamily"))
             .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_string()),
         sidebar_zoom: json_u32(section("sidebarZoom")).unwrap_or(DEFAULT_ZOOM),
@@ -1063,6 +1090,9 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
         color_mode: json_string(section("colorMode"))
             .unwrap_or_else(|| DEFAULT_COLOR_MODE.to_string()),
         deep_search: section("deepSearch")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
+        folder_rules: section("folderRules")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
         explorer: section("explorer")
@@ -1081,6 +1111,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("density", json!(file.density));
     store.set("explorerDensity", json!(file.explorer_density));
     store.set("explorerZoom", json!(file.explorer_zoom));
+    store.set("explorerRowHeight", json!(file.explorer_row_height));
     store.set("fontFamily", json!(file.font_family));
     store.set("sidebarZoom", json!(file.sidebar_zoom));
     store.set("sidebarDensity", json!(file.sidebar_density));
@@ -1088,6 +1119,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("theme", json!(file.theme));
     store.set("colorMode", json!(file.color_mode));
     store.set("deepSearch", json!(file.deep_search));
+    store.set("folderRules", json!(file.folder_rules));
     store.set("explorer", json!(file.explorer));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
@@ -1241,6 +1273,7 @@ impl PortableFile {
             self.explorer_zoom = self.font_zoom;
         }
         self.explorer_zoom = clamp_zoom(self.explorer_zoom);
+        self.explorer_row_height = clamp_explorer_row_height(self.explorer_row_height);
         self.font_family = normalize_font_family(&self.font_family);
         self.sidebar_zoom = clamp_zoom(self.sidebar_zoom);
         self.sidebar_density = normalize_density(&self.sidebar_density);
@@ -1248,6 +1281,7 @@ impl PortableFile {
         self.theme = normalize_theme(&self.theme);
         self.color_mode = normalize_color_mode(&self.color_mode);
         self.deep_search.normalize();
+        self.folder_rules.normalize();
         self.explorer.normalize();
     }
 }
@@ -1289,6 +1323,24 @@ pub fn save_deep_search(
     next.normalize();
     let saved = next.clone();
     save_section(app, move |file| file.deep_search = next)?;
+    Ok(saved)
+}
+
+pub fn load_folder_rules(app: &AppHandle) -> Result<crate::folder_rules::FolderRulesFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.folder_rules;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+pub fn save_folder_rules(
+    app: &AppHandle,
+    mut next: crate::folder_rules::FolderRulesFile,
+) -> Result<crate::folder_rules::FolderRulesFile, String> {
+    next.normalize();
+    let saved = next.clone();
+    save_section(app, move |file| file.folder_rules = next)?;
     Ok(saved)
 }
 
@@ -1391,6 +1443,17 @@ fn clamp_group_spacing(value: u32) -> u32 {
     value.min(MAX_GROUP_SPACING)
 }
 
+fn default_explorer_row_height() -> u32 {
+    DEFAULT_EXPLORER_ROW_HEIGHT
+}
+
+fn clamp_explorer_row_height(value: u32) -> u32 {
+    if value == 0 {
+        return DEFAULT_EXPLORER_ROW_HEIGHT;
+    }
+    value.clamp(MIN_EXPLORER_ROW_HEIGHT, MAX_EXPLORER_ROW_HEIGHT)
+}
+
 fn normalize_folder(value: &str) -> String {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -1476,6 +1539,29 @@ mod tests {
     }
 
     #[test]
+    fn explorer_row_height_defaults_when_an_older_file_omits_it() {
+        let file = serde_json::from_str::<PortableFile>(r#"{"fontZoom":100,"explorerRowGap":12}"#)
+            .unwrap()
+            .normalize();
+        assert_eq!(file.explorer_row_height, super::DEFAULT_EXPLORER_ROW_HEIGHT);
+
+        let kept = serde_json::from_str::<PortableFile>(r#"{"explorerRowHeight":40}"#)
+            .unwrap()
+            .normalize();
+        assert_eq!(kept.explorer_row_height, 40);
+
+        let low = serde_json::from_str::<PortableFile>(r#"{"explorerRowHeight":12}"#)
+            .unwrap()
+            .normalize();
+        assert_eq!(low.explorer_row_height, super::MIN_EXPLORER_ROW_HEIGHT);
+
+        let clamped = serde_json::from_str::<PortableFile>(r#"{"explorerRowHeight":80}"#)
+            .unwrap()
+            .normalize();
+        assert_eq!(clamped.explorer_row_height, super::MAX_EXPLORER_ROW_HEIGHT);
+    }
+
+    #[test]
     fn folder_paths_ignore_case_and_a_trailing_slash() {
         assert!(same_folder(r"C:\Settings", r"c:\settings\"));
         assert!(same_folder(r"\\server\share\app", r"\\server\share\app\"));
@@ -1544,6 +1630,8 @@ mod tests {
         assert_eq!(loaded.theme, "zinc");
         assert_eq!(loaded.explorer, ExplorerFile::default());
         assert!(loaded.deep_search.show_ignore);
+        assert!(loaded.folder_rules.enabled);
+        assert!(loaded.folder_rules.folders.is_empty());
 
         let mut next = loaded;
         next.explorer.show_hidden = true;
@@ -1563,6 +1651,12 @@ mod tests {
             }],
         });
         next.deep_search.ignore = "node_modules/\r\n*.log".into();
+        next.folder_rules.folders.push(crate::folder_rules::WatchedFolder {
+            id: "folder-downloads".into(),
+            path: r"C:\Downloads".into(),
+            enabled: true,
+            rules: Vec::new(),
+        });
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
 
@@ -1573,10 +1667,17 @@ mod tests {
         assert_eq!(saved.explorer.pane_count, 1);
         assert_eq!(saved.explorer.default_view, "grid");
         assert_eq!(saved.explorer.favorite_groups[0].items[0].label, "Repos");
+        assert_eq!(saved.font_zoom, 130);
         assert_eq!(saved.deep_search.ignore, "node_modules/\n*.log");
+        assert!(saved.folder_rules.enabled);
+        assert_eq!(saved.folder_rules.folders[0].id, "folder-downloads");
+        assert_eq!(saved.folder_rules.folders[0].path, r"C:\Downloads");
         let raw = std::fs::read_to_string(&path).unwrap();
         assert_eq!(saved.explorer_zoom, 130);
+        assert_eq!(saved.explorer_row_height, super::DEFAULT_EXPLORER_ROW_HEIGHT);
         assert!(raw.contains("\"explorerZoom\""));
+        assert!(raw.contains("\"explorerRowHeight\""));
+        assert!(raw.contains("\"folderRules\""));
         assert!(raw.contains("\"explorer\""));
         assert!(raw.contains("\"favoriteGroups\""));
         assert!(!raw.contains("toolbarLabels"));

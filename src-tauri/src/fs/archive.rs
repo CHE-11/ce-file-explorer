@@ -11,8 +11,8 @@ use tauri::AppHandle;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use super::list::{extension_of, normalize_path, parent_of, DirListing, FsEntry};
-use super::ops::{free_name, OpResult};
+use super::list::{DirListing, FsEntry, extension_of, normalize_path, parent_of};
+use super::ops::{OpResult, free_name};
 use super::preview::TextPreview;
 use super::transfer::TransferManager;
 use crate::storage::walk;
@@ -85,13 +85,18 @@ fn zip_datetime_to_unix(dt: Option<zip::DateTime>) -> u32 {
     let Some(dt) = dt else {
         return 0;
     };
-    let Some(date) =
-        chrono::NaiveDate::from_ymd_opt(i32::from(dt.year()), u32::from(dt.month()), u32::from(dt.day()))
-    else {
+    let Some(date) = chrono::NaiveDate::from_ymd_opt(
+        i32::from(dt.year()),
+        u32::from(dt.month()),
+        u32::from(dt.day()),
+    ) else {
         return 0;
     };
-    let Some(naive) = date.and_hms_opt(u32::from(dt.hour()), u32::from(dt.minute()), u32::from(dt.second()))
-    else {
+    let Some(naive) = date.and_hms_opt(
+        u32::from(dt.hour()),
+        u32::from(dt.minute()),
+        u32::from(dt.second()),
+    ) else {
         return 0;
     };
     naive.and_utc().timestamp().max(0) as u32
@@ -273,7 +278,11 @@ pub fn list_archive(archive: &str, inner: &str) -> Result<DirListing, String> {
                 created: item.modified,
                 accessed: item.modified,
                 attributes: if is_dir { 0x10 } else { 0x20 },
-                attribute_text: if is_dir { "d----".into() } else { "-a---".into() },
+                attribute_text: if is_dir {
+                    "d----".into()
+                } else {
+                    "-a---".into()
+                },
                 hidden: false,
                 system: false,
                 link: false,
@@ -306,7 +315,11 @@ pub fn list_archive(archive: &str, inner: &str) -> Result<DirListing, String> {
     })
 }
 
-fn read_entry_bytes(archive: &str, target_inner: &str, limit: Option<usize>) -> Result<(Vec<u8>, u64, bool), String> {
+fn read_entry_bytes(
+    archive: &str,
+    target_inner: &str,
+    limit: Option<usize>,
+) -> Result<(Vec<u8>, u64, bool), String> {
     let target = clean_inner_prefix(target_inner);
     if target.is_empty() {
         return Err("No archive entry specified.".into());
@@ -319,7 +332,15 @@ fn read_entry_bytes(archive: &str, target_inner: &str, limit: Option<usize>) -> 
             let mut zip = ZipArchive::new(BufReader::new(file)).map_err(|e| e.to_string())?;
             for i in 0..zip.len() {
                 let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-                if entry.name().ok().as_deref().and_then(clean_archive_entry).as_deref() == Some(&target) && !entry.is_dir() {
+                if entry
+                    .name()
+                    .ok()
+                    .as_deref()
+                    .and_then(clean_archive_entry)
+                    .as_deref()
+                    == Some(&target)
+                    && !entry.is_dir()
+                {
                     let size = entry.size();
                     return read_limited(&mut entry, size, limit);
                 }
@@ -332,7 +353,11 @@ fn read_entry_bytes(archive: &str, target_inner: &str, limit: Option<usize>) -> 
         }
         ArchiveKind::TarGz => {
             let file = File::open(&long).map_err(|e| e.to_string())?;
-            read_tar_entry(tar::Archive::new(GzDecoder::new(BufReader::new(file))), &target, limit)
+            read_tar_entry(
+                tar::Archive::new(GzDecoder::new(BufReader::new(file))),
+                &target,
+                limit,
+            )
         }
         ArchiveKind::Gz => {
             let file = File::open(&long).map_err(|e| e.to_string())?;
@@ -356,8 +381,14 @@ fn read_tar_entry<R: Read>(
     let entries = tar.entries().map_err(|e| e.to_string())?;
     for entry_res in entries {
         let mut entry = entry_res.map_err(|e| e.to_string())?;
-        let raw = entry.path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
-        if clean_archive_entry(&raw).as_deref() == Some(target) && !entry.header().entry_type().is_dir() {
+        let raw = entry
+            .path()
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .into_owned();
+        if clean_archive_entry(&raw).as_deref() == Some(target)
+            && !entry.header().entry_type().is_dir()
+        {
             let size = entry.header().size().unwrap_or(0);
             return read_limited(&mut entry, size, limit);
         }
@@ -365,7 +396,11 @@ fn read_tar_entry<R: Read>(
     Err("Entry was not found in the TAR archive.".into())
 }
 
-fn read_limited(reader: &mut impl Read, known_size: u64, limit: Option<usize>) -> Result<(Vec<u8>, u64, bool), String> {
+fn read_limited(
+    reader: &mut impl Read,
+    known_size: u64,
+    limit: Option<usize>,
+) -> Result<(Vec<u8>, u64, bool), String> {
     match limit {
         Some(max) => {
             let mut buf = Vec::with_capacity(max.min(64 * 1024));
@@ -375,13 +410,21 @@ fn read_limited(reader: &mut impl Read, known_size: u64, limit: Option<usize>) -
             if truncated {
                 buf.truncate(max);
             }
-            let total = if known_size > 0 { known_size } else { buf.len() as u64 };
+            let total = if known_size > 0 {
+                known_size
+            } else {
+                buf.len() as u64
+            };
             Ok((buf, total, truncated))
         }
         None => {
             let mut buf = Vec::new();
             reader.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-            let total = if known_size > 0 { known_size } else { buf.len() as u64 };
+            let total = if known_size > 0 {
+                known_size
+            } else {
+                buf.len() as u64
+            };
             Ok((buf, total, false))
         }
     }
@@ -642,7 +685,11 @@ fn extract_filtered(
                     break;
                 }
                 let mut entry = entry_res.map_err(|e| e.to_string())?;
-                let raw = entry.path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+                let raw = entry
+                    .path()
+                    .map_err(|e| e.to_string())?
+                    .to_string_lossy()
+                    .into_owned();
                 let Some(clean) = clean_archive_entry(&raw) else {
                     continue;
                 };
@@ -785,8 +832,8 @@ pub fn compress_zip(
         return Err("Select at least one item to compress.".into());
     }
     let output_zip = normalize_path(output_zip);
-    let out_parent = parent_of(&output_zip)
-        .ok_or_else(|| "Choose a valid output folder.".to_string())?;
+    let out_parent =
+        parent_of(&output_zip).ok_or_else(|| "Choose a valid output folder.".to_string())?;
     let out_name = Path::new(&output_zip)
         .file_name()
         .and_then(|n| n.to_str())
@@ -820,7 +867,13 @@ pub fn compress_zip(
             .unwrap_or("item")
             .to_string();
         if entry.is_dir() {
-            collect_zip_dir(&root, &base_name, &mut inputs, &mut total_bytes, &mut total_files);
+            collect_zip_dir(
+                &root,
+                &base_name,
+                &mut inputs,
+                &mut total_bytes,
+                &mut total_files,
+            );
         } else {
             total_bytes = total_bytes.saturating_add(entry.size);
             total_files += 1;
@@ -854,13 +907,16 @@ pub fn compress_zip(
             } else {
                 format!("{}/", input.zip_path)
             };
-            writer.add_directory(dir_name, options).map_err(|e| e.to_string())?;
+            writer
+                .add_directory(dir_name, options)
+                .map_err(|e| e.to_string())?;
             continue;
         }
         writer
             .start_file(&input.zip_path, options)
             .map_err(|e| e.to_string())?;
-        let mut reader = File::open(walk::long_path(&input.disk_path)).map_err(|e| e.to_string())?;
+        let mut reader =
+            File::open(walk::long_path(&input.disk_path)).map_err(|e| e.to_string())?;
         loop {
             if !control.wait_if_paused() {
                 aborted = true;
@@ -954,7 +1010,10 @@ mod tests {
         assert_eq!(clean_archive_entry("../evil.txt"), None);
         assert_eq!(clean_archive_entry("sub/../../evil.txt"), None);
         assert_eq!(clean_archive_entry("C:\\evil.txt"), None);
-        assert_eq!(clean_archive_entry("./src/lib.rs"), Some("src/lib.rs".into()));
+        assert_eq!(
+            clean_archive_entry("./src/lib.rs"),
+            Some("src/lib.rs".into())
+        );
     }
 
     #[test]
@@ -993,10 +1052,23 @@ mod tests {
 
         let out_dir = root.join("extracted");
         fs::create_dir_all(&out_dir).unwrap();
-        let ext = extract_smart(&manager, None, &comp.created[0], &out_dir.to_string_lossy(), false).unwrap();
+        let ext = extract_smart(
+            &manager,
+            None,
+            &comp.created[0],
+            &out_dir.to_string_lossy(),
+            false,
+        )
+        .unwrap();
         assert!(!ext.aborted);
         // Single top-level dir `src` extracts directly into `out_dir/src` (no double `bundle/src`)
-        assert!(out_dir.join("src").join("nested").join("data.txt").is_file());
+        assert!(
+            out_dir
+                .join("src")
+                .join("nested")
+                .join("data.txt")
+                .is_file()
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

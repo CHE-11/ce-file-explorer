@@ -115,6 +115,8 @@ export type AppSettings = {
   explorerDensity: string;
   /** Text size for the file list and thumbnail view. An older file omits this and matches `fontZoom`. */
   explorerZoom: number;
+  /** Height of each file row, in pixels. An older file omits this and rows stay 24 px. */
+  explorerRowHeight: number;
   fontFamily: string;
   sidebarZoom: number;
   sidebarDensity: string;

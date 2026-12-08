@@ -12,6 +12,17 @@ type InlineRenameProps = {
 
 const INVALID = /[<>:"/\\|?*]/;
 
+/** ` - Copy` or ` - Copy (2)` at the end of the name. A file extension stays outside the suffix. */
+function copySuffix(value: string, isDir: boolean): { start: number; end: number } | null {
+  const dot = value.lastIndexOf(".");
+  const stem = value.slice(0, !isDir && dot > 0 ? dot : value.length);
+  const match = / - Copy(?: \(\d+\))?$/.exec(stem);
+  if (!match) {
+    return null;
+  }
+  return { start: match.index, end: match.index + match[0].length };
+}
+
 /** Edits a name in place. Enter saves, Escape cancels, and leaving the field saves. */
 export function InlineRename({ id, name, isDir, onCommit, onCancel, className }: InlineRenameProps) {
   const [value, setValue] = useState(name);
@@ -54,7 +65,20 @@ export function InlineRename({ id, name, isDir, onCommit, onCancel, className }:
       onChange={(event) => setValue(event.target.value)}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => {
+        event.stopPropagation();
+        const field = event.currentTarget;
+        const select = () => {
+          const suffix = copySuffix(field.value, isDir);
+          const caret = field.selectionStart;
+          if (!suffix || caret === null || caret < suffix.start || caret >= suffix.end) {
+            return;
+          }
+          field.setSelectionRange(suffix.start, suffix.end);
+        };
+        select();
+        requestAnimationFrame(select);
+      }}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Enter") {

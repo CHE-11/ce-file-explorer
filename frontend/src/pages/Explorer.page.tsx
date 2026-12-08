@@ -8,6 +8,7 @@ import { CommandPalette } from "../components/Dialogs/CommandPalette";
 import { ConflictDialog } from "../components/Dialogs/ConflictDialog";
 import { ContextMenuDialog } from "../components/Dialogs/ContextMenuEditor/ContextMenuDialog";
 import { DeepSearchDialog } from "../components/Dialogs/DeepSearchDialog";
+import { FolderRulesDialog } from "../components/Dialogs/FolderRulesDialog";
 import { BatchRenameDialog } from "../components/Dialogs/BatchRenameDialog";
 import { BleachDialog } from "../components/Dialogs/BleachDialog";
 import { ConfirmDialog } from "../components/Dialogs/ConfirmDialog";
@@ -32,7 +33,7 @@ import { Splitter } from "../components/Explorer/Splitter";
 import { Toolbar } from "../components/Toolbar";
 import { appSettings, isMainWindow, loadExplorerSession, onDefaultExplorerOpen, pendingLaunchPaths, saveExplorerSession, saveExplorerSettings, themeCss, windowSession } from "../lib/app-client";
 import { publishAppearance, applyUserThemeCss } from "../lib/appearance";
-import { publishDensity, publishExplorerDensity, publishGroupSpacing, publishSidebarDensity } from "../lib/density";
+import { publishDensity, publishExplorerDensity, publishExplorerRowHeight, publishGroupSpacing, publishSidebarDensity } from "../lib/density";
 import { useDevFeedback } from "../lib/dev-feedback";
 import { alreadyIn, dropCopies, dropTargetAt, highlightTarget, isDragging } from "../lib/drag";
 import { useExplorerActions, type ExplorerActions } from "../lib/explorer-actions";
@@ -151,6 +152,7 @@ function applySharedAppearance(settings: AppSettings) {
   publishDensity(settings.density);
   publishExplorerDensity(settings.explorerDensity);
   publishExplorerZoom(settings.explorerZoom);
+  publishExplorerRowHeight(settings.explorerRowHeight);
   publishFontFamily(settings.fontFamily);
   publishSidebarZoom(settings.sidebarZoom);
   publishSidebarDensity(settings.sidebarDensity);
@@ -392,6 +394,7 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
       <BleachDialog />
       <AliasDialog />
       <DeepSearchDialog />
+      <FolderRulesDialog />
       <ContextMenuDialog />
       <SettingsDialog
         open={state.settingsOpen}
@@ -420,6 +423,7 @@ function dialogOpen(state: ExplorerState) {
   return (
     state.settingsOpen ||
     state.deepSearchOpen ||
+    state.folderRulesOpen ||
     state.contextMenuEditor ||
     state.commandPaletteOpen ||
     state.quickLook !== null ||

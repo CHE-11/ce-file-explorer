@@ -121,6 +121,8 @@ export type ExplorerState = {
   settingsOpen: boolean;
   /** The computer-wide Deep Search window. */
   deepSearchOpen: boolean;
+  /** Watched folders and the rules that run when a file arrives. */
+  folderRulesOpen: boolean;
   /** The right-click menu editor. */
   contextMenuEditor: boolean;
   contextMenu: ContextMenuState | null;
@@ -183,6 +185,7 @@ export type ExplorerAction =
   | { type: "templatesDir"; path: string | null }
   | { type: "settingsOpen"; open: boolean }
   | { type: "deepSearch"; open: boolean }
+  | { type: "folderRules"; open: boolean }
   | { type: "contextMenuEditor"; open: boolean }
   | { type: "contextMenu"; menu: ContextMenuState | null }
   | { type: "notice"; text: string | null; tone?: Notice["tone"] }
@@ -414,6 +417,7 @@ export function initialState(session: ExplorerSession, settings: ExplorerSetting
     templatesDir: null,
     settingsOpen: false,
     deepSearchOpen: false,
+    folderRulesOpen: false,
     contextMenuEditor: false,
     contextMenu: null,
     notice: null,
@@ -948,6 +952,8 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
       return { ...state, settingsOpen: action.open };
     case "deepSearch":
       return { ...state, deepSearchOpen: action.open };
+    case "folderRules":
+      return { ...state, folderRulesOpen: action.open };
     case "contextMenuEditor":
       return { ...state, contextMenuEditor: action.open };
     case "contextMenu":

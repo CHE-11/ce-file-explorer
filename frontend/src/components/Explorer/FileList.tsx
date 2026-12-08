@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Cloud } from "luc
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { ColumnId, DetailsLayout, FsEntry, GroupBy, SortKey, SortState } from "../../../../types/explorer";
 import { cn } from "../../lib/cn";
+import { useExplorerRowHeight } from "../../lib/density";
 import { displayName, entrySize, groupEntries, THUMBNAIL_EXTENSIONS } from "../../lib/entries";
 import { COLUMNS, DEFAULT_DETAILS_LAYOUT } from "../../lib/explorer-store";
 import { formatBytes, formatDateTime, pathId } from "../../lib/format";
@@ -38,7 +39,7 @@ const SORT_FOR: Partial<Record<ColumnId, SortKey>> = {
   attributes: "attributes",
 };
 
-const FIT_ROW_HEIGHT = 24;
+const GROUP_ROW_HEIGHT = 28;
 const DEFAULT_VARIANT = listVariant("details");
 
 const POWERSHELL_LABELS: Partial<Record<ColumnId, string>> = {
@@ -75,7 +76,7 @@ export function FileList(props: FileListProps) {
     variant = DEFAULT_VARIANT,
   } = props;
   const now = useNow();
-  const rowHeight = layout.fitText ? FIT_ROW_HEIGHT : layout.rowHeight;
+  const rowHeight = useExplorerRowHeight();
   const tallRow = (entry: FsEntry) => variant.thumbRow > 0 && (!variant.thumbsOnlyForMedia || canThumb(entry));
   const heightOf = (entry: FsEntry | undefined) => (entry && tallRow(entry) ? Math.max(variant.thumbRow, rowHeight) : rowHeight);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
@@ -125,7 +126,7 @@ export function FileList(props: FileListProps) {
     estimateSize: (index) => {
       const row = displayRows[index];
       if (!row || row.kind === "group") {
-        return 28;
+        return GROUP_ROW_HEIGHT;
       }
       return heightOf(row.entry);
     },
@@ -253,7 +254,7 @@ export function FileList(props: FileListProps) {
                     data-marquee-ignore=""
                     ref={virtualizer.measureElement}
                     data-index={item.index}
-                    style={{ minWidth, height: 28, transform: `translateY(${item.start}px)` }}
+                    style={{ minWidth, height: GROUP_ROW_HEIGHT, transform: `translateY(${item.start}px)` }}
                     onClick={(event) => {
                       event.stopPropagation();
                       setCollapsedGroups((prev) => {
@@ -322,7 +323,7 @@ export function FileList(props: FileListProps) {
                     props.onItemContextMenu(event, entry);
                   }}
                   className={cn(
-                    "absolute left-0 top-0 grid w-full cursor-default items-center select-none",
+                    "absolute left-0 top-0 grid w-full cursor-default items-center overflow-hidden select-none",
                     variant.mono ? "font-mono text-xs" : "text-sm",
                     isSelected ? (active ? "row-selected" : "row-selected-dim") : "hover:bg-zinc-900",
                     active && focused === entry.path && "row-focused",

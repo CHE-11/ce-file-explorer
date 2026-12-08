@@ -1,6 +1,7 @@
 mod app_settings;
 mod com;
 mod deep_search;
+mod folder_rules;
 mod default_explorer;
 mod dev_feedback;
 mod fs;
@@ -9,6 +10,7 @@ mod rename;
 mod shred;
 mod storage;
 mod update;
+mod window_place;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -31,7 +33,11 @@ impl WindowSeeds {
     }
 
     /// Reserves `explorer-N` and stores `session` for that window to read.
-    fn reserve(&self, app: &tauri::AppHandle, session: serde_json::Value) -> Result<String, String> {
+    fn reserve(
+        &self,
+        app: &tauri::AppHandle,
+        session: serde_json::Value,
+    ) -> Result<String, String> {
         let mut seeds = self.lock();
         for n in 2..100 {
             let label = format!("explorer-{n}");
@@ -74,8 +80,13 @@ fn forget_window(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
 /// A debug build uses its own folder. WebView2 keeps the profile locked for the
 /// life of the process, and the installed app already holds `webview`.
 fn shared_webview_data_dir() -> Option<std::path::PathBuf> {
-    let folder = if cfg!(debug_assertions) { "webview-dev" } else { "webview" };
-    std::env::var_os("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join("main").join(folder))
+    let folder = if cfg!(debug_assertions) {
+        "webview-dev"
+    } else {
+        "webview"
+    };
+    std::env::var_os("LOCALAPPDATA")
+        .map(|dir| std::path::PathBuf::from(dir).join("main").join(folder))
 }
 
 fn window_title() -> &'static str {
@@ -91,7 +102,11 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 fn apply_window_icon(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     #[cfg(all(windows, debug_assertions))]
     if let Some(icon) = dev_icon() {
-        window.set_icon(tauri::image::Image::new(&icon.rgba, icon.width, icon.height))?;
+        window.set_icon(tauri::image::Image::new(
+            &icon.rgba,
+            icon.width,
+            icon.height,
+        ))?;
         paint_taskbar_icon(window, icon.handle);
         return Ok(());
     }
@@ -127,11 +142,17 @@ fn build_dev_icon() -> Result<DevIcon, String> {
         .map_err(|error| error.to_string())?
         .into_rgba8();
     let outlined = yellow_outline(image);
-    let scaled = image::imageops::resize(&outlined, 256, 256, image::imageops::FilterType::Lanczos3);
+    let scaled =
+        image::imageops::resize(&outlined, 256, 256, image::imageops::FilterType::Lanczos3);
     let (width, height) = scaled.dimensions();
     let rgba = scaled.into_raw();
     let handle = hicon_from_rgba(&rgba, width, height)?;
-    Ok(DevIcon { rgba, width, height, handle })
+    Ok(DevIcon {
+        rgba,
+        width,
+        height,
+        handle,
+    })
 }
 
 /// A yellow stroke just inside the rounded icon, thick enough to survive the taskbar's downscale.
@@ -225,7 +246,15 @@ fn hicon_from_rgba(rgba: &[u8], width: u32, height: u32) -> Result<isize, String
         mask.push(pixel[3].wrapping_sub(u8::MAX));
     }
     let icon = unsafe {
-        CreateIcon(None, width as i32, height as i32, 1, 32, mask.as_ptr(), bgra.as_ptr())
+        CreateIcon(
+            None,
+            width as i32,
+            height as i32,
+            1,
+            32,
+            mask.as_ptr(),
+            bgra.as_ptr(),
+        )
     }
     .map_err(|error| error.to_string())?;
     Ok(icon.0 as isize)
@@ -235,7 +264,8 @@ fn hicon_from_rgba(rgba: &[u8], width: u32, height: u32) -> Result<isize, String
 fn paint_taskbar_icon(window: &tauri::WebviewWindow, icon: isize) {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        SendMessageW, SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM, ICON_BIG, ICON_SMALL, ICON_SMALL2, WM_SETICON,
+        GCLP_HICON, GCLP_HICONSM, ICON_BIG, ICON_SMALL, ICON_SMALL2, SendMessageW,
+        SetClassLongPtrW, WM_SETICON,
     };
 
     let Ok(hwnd) = window.hwnd() else {
@@ -246,7 +276,12 @@ fn paint_taskbar_icon(window: &tauri::WebviewWindow, icon: isize) {
         SetClassLongPtrW(hwnd, GCLP_HICON, icon);
         SetClassLongPtrW(hwnd, GCLP_HICONSM, icon);
         for kind in [ICON_SMALL, ICON_BIG, ICON_SMALL2] {
-            SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon)));
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(kind as usize)),
+                Some(LPARAM(icon)),
+            );
         }
     }
 }
@@ -257,7 +292,11 @@ fn paint_taskbar_icon(window: &tauri::WebviewWindow, icon: isize) {
 /// then exit. Creating the window on the async thread avoids the WebView2
 /// deadlock that happens when a window is created on the UI thread.
 #[tauri::command]
-async fn open_explorer_window(app: tauri::AppHandle, window: tauri::WebviewWindow, session: serde_json::Value) -> Result<(), String> {
+async fn open_explorer_window(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    session: serde_json::Value,
+) -> Result<(), String> {
     let label = app.state::<WindowSeeds>().reserve(&app, session)?;
     let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::default())
         .title(window_title())
@@ -273,7 +312,10 @@ async fn open_explorer_window(app: tauri::AppHandle, window: tauri::WebviewWindo
     let maximized = window.is_maximized().unwrap_or(false);
     if let (Ok(position), Ok(scale)) = (window.outer_position(), window.scale_factor()) {
         let scale = if scale == 0.0 { 1.0 } else { scale };
-        builder = builder.position(position.x as f64 / scale + 32.0, position.y as f64 / scale + 32.0);
+        builder = builder.position(
+            position.x as f64 / scale + 32.0,
+            position.y as f64 / scale + 32.0,
+        );
         if !maximized {
             if let Ok(size) = window.outer_size() {
                 builder = builder.inner_size(size.width as f64 / scale, size.height as f64 / scale);
@@ -296,7 +338,10 @@ async fn open_explorer_window(app: tauri::AppHandle, window: tauri::WebviewWindo
 
 /// The tabs copied from the window that opened this one. Empty for the main window.
 #[tauri::command]
-fn window_session(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Option<serde_json::Value> {
+fn window_session(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Option<serde_json::Value> {
     app.state::<WindowSeeds>().session_for(window.label())
 }
 
@@ -314,6 +359,7 @@ fn save_app_settings(
     density: String,
     explorer_density: String,
     explorer_zoom: u32,
+    explorer_row_height: u32,
     font_family: String,
     sidebar_zoom: u32,
     sidebar_density: String,
@@ -321,7 +367,7 @@ fn save_app_settings(
     theme: String,
     color_mode: String,
 ) -> Result<app_settings::AppSettings, String> {
-    app_settings::save_app_settings(
+    let saved = app_settings::save_app_settings(
         &app,
         settings_folder,
         app_settings::Appearance {
@@ -329,6 +375,7 @@ fn save_app_settings(
             density,
             explorer_density,
             explorer_zoom,
+            explorer_row_height,
             font_family,
             sidebar_zoom,
             sidebar_density,
@@ -336,7 +383,9 @@ fn save_app_settings(
             theme,
             color_mode,
         },
-    )
+    )?;
+    app.state::<folder_rules::FolderRules>().reload();
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -454,16 +503,19 @@ fn separate_dev_instance(context: &mut tauri::Context<tauri::Wry>) {
     let roaming = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
     let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
     let (Some(roaming), Some(local)) = (roaming, local) else {
-        eprintln!("ce-file-explorer dev is using its own settings folders because APPDATA is unset");
+        eprintln!(
+            "ce-file-explorer dev is using its own settings folders because APPDATA is unset"
+        );
         return;
     };
-    config.app.app_directories_override = Some(AppDirectoriesOverride::Directories(AppDirectoryOverrides {
-        config: Some(roaming.join(RELEASE_ID)),
-        data: Some(roaming.join(RELEASE_ID)),
-        local_data: Some(local.join(RELEASE_ID)),
-        cache: None,
-        log: None,
-    }));
+    config.app.app_directories_override =
+        Some(AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+            config: Some(roaming.join(RELEASE_ID)),
+            data: Some(roaming.join(RELEASE_ID)),
+            local_data: Some(local.join(RELEASE_ID)),
+            cache: None,
+            log: None,
+        }));
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -491,10 +543,14 @@ pub fn run() {
         .manage(shred::Shredder::default())
         .manage(deep_search::DeepSearch::default())
         .setup(|app| {
+            app.manage(folder_rules::FolderRules::start(app.handle().clone()));
             app.manage(default_explorer::LaunchQueue::capture());
             if let Some(window) = app.get_webview_window("main") {
                 apply_window_icon(&window)?;
                 forget_window(app.handle(), &window);
+                // Place it before the window is shown, so it does not flash on the wrong screen.
+                let restored = window_place::restore(app.handle(), &window);
+                window_place::watch(app.handle(), &window, restored);
             }
 
             #[cfg(debug_assertions)]
@@ -600,6 +656,10 @@ pub fn run() {
             deep_search::deep_search_settings,
             deep_search::deep_search_settings_save,
             deep_search::deep_search_check_ignore,
+            folder_rules::folder_rules_state,
+            folder_rules::folder_rules_activity,
+            folder_rules::folder_rules_save,
+            folder_rules::folder_rules_run,
             dev_feedback::dev_feedback_probe,
             dev_feedback::dev_feedback_push,
         ])

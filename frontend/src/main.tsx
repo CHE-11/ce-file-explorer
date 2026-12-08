@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAppearance, readAppearance } from "./lib/appearance";
-import { applyDensity, applyExplorerDensity, applyGroupSpacing, applySidebarDensity, readDensity, readExplorerDensity, readGroupSpacing, readSidebarDensity } from "./lib/density";
+import { applyDensity, applyExplorerDensity, applyExplorerRowHeight, applyGroupSpacing, applySidebarDensity, readDensity, readExplorerDensity, readExplorerRowHeight, readGroupSpacing, readSidebarDensity } from "./lib/density";
 import { installDevConsole } from "./lib/dev-feedback";
 import { applyFontFamily, readFontFamily } from "./lib/font-family";
 import { applyExplorerZoom, applySidebarZoom, applyZoom, readExplorerZoom, readSidebarZoom, readZoom } from "./lib/zoom";
@@ -16,6 +16,7 @@ const appearance = readAppearance();
 applyAppearance(appearance.theme, appearance.colorMode);
 applyDensity(readDensity());
 applyExplorerDensity(readExplorerDensity());
+applyExplorerRowHeight(readExplorerRowHeight());
 applySidebarDensity(readSidebarDensity());
 applyGroupSpacing(readGroupSpacing());
 applyZoom(readZoom());
