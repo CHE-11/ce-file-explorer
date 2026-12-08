@@ -1,0 +1,77 @@
+import { useEffect, useRef, useState } from "react";
+import { cn } from "../../lib/cn";
+
+type InlineRenameProps = {
+  id: string;
+  name: string;
+  isDir: boolean;
+  onCommit: (name: string) => void;
+  onCancel: () => void;
+  className?: string;
+};
+
+const INVALID = /[<>:"/\\|?*]/;
+
+/** Edits a name in place. Enter saves, Escape cancels, and leaving the field saves. */
+export function InlineRename({ id, name, isDir, onCommit, onCancel, className }: InlineRenameProps) {
+  const [value, setValue] = useState(name);
+  const input = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    const field = input.current;
+    if (!field) {
+      return;
+    }
+    field.focus();
+    const dot = name.lastIndexOf(".");
+    field.setSelectionRange(0, !isDir && dot > 0 ? dot : name.length);
+  }, [name, isDir]);
+
+  const invalid = INVALID.test(value);
+
+  const commit = () => {
+    if (done.current) {
+      return;
+    }
+    done.current = true;
+    if (invalid) {
+      onCancel();
+      return;
+    }
+    onCommit(value);
+  };
+
+  return (
+    <input
+      id={id}
+      ref={input}
+      value={value}
+      spellCheck={false}
+      aria-label="New name"
+      aria-invalid={invalid}
+      title={invalid ? 'A name cannot contain < > : " / \\ | ? *' : undefined}
+      onChange={(event) => setValue(event.target.value)}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          done.current = true;
+          onCancel();
+        }
+      }}
+      onBlur={commit}
+      className={cn(
+        "h-full min-w-0 flex-1 rounded-sm border bg-zinc-950 px-1 text-zinc-100 outline-none",
+        invalid ? "border-red-500" : "border-sky-500",
+        className,
+      )}
+    />
+  );
+}

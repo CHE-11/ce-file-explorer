@@ -1,0 +1,305 @@
+//! Shell icons and thumbnails as PNG data URLs.
+//!
+//! An icon key is `.ext` for an ordinary file type (read without touching the
+//! disk), `<folder>` for the plain folder icon, or a full path. A path is read
+//! from the shell, so a folder with its own icon (MEGA, OneDrive) keeps it.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde::Serialize;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IconResult {
+    pub key: String,
+    /// `data:image/png;base64,...`, or `None` when Windows had no icon.
+    pub data: Option<String>,
+}
+
+static ICONS: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+
+pub fn icons(keys: &[String]) -> Vec<IconResult> {
+    let mut found = Vec::with_capacity(keys.len());
+    let mut missing = Vec::new();
+    {
+        let guard = ICONS.lock().unwrap_or_else(|error| error.into_inner());
+        for key in keys {
+            match guard.as_ref().and_then(|cache| cache.get(&cache_key(key))) {
+                Some(data) => found.push(IconResult {
+                    key: key.clone(),
+                    data: data.clone(),
+                }),
+                None => missing.push(key.clone()),
+            }
+        }
+    }
+    if missing.is_empty() {
+        return found;
+    }
+    let loaded: Vec<IconResult> = crate::com::with_com(|| {
+        missing
+            .iter()
+            .map(|key| IconResult {
+                key: key.clone(),
+                data: load_icon(key).map(|png| data_url(&png)),
+            })
+            .collect()
+    })
+    .unwrap_or_default();
+    let mut guard = ICONS.lock().unwrap_or_else(|error| error.into_inner());
+    let cache = guard.get_or_insert_with(HashMap::new);
+    for result in &loaded {
+        cache.insert(cache_key(&result.key), result.data.clone());
+    }
+    found.extend(loaded);
+    found
+}
+
+fn cache_key(key: &str) -> String {
+    key.to_lowercase()
+}
+
+pub fn thumbnail(path: &str, size: u32) -> Option<String> {
+    let size = size.clamp(16, 1024);
+    crate::com::with_com(|| shell_image(path, size).map(|png| data_url(&png)))
+        .ok()
+        .flatten()
+}
+
+fn data_url(bytes: &[u8]) -> String {
+    use base64::Engine;
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+#[cfg(not(windows))]
+fn load_icon(_key: &str) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(not(windows))]
+fn shell_image(_path: &str, _size: u32) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(windows)]
+const SHGFI_ICON: u32 = 0x100;
+#[cfg(windows)]
+const SHGFI_ADDOVERLAYS: u32 = 0x20;
+#[cfg(windows)]
+const SHGFI_USEFILEATTRIBUTES: u32 = 0x10;
+#[cfg(windows)]
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+#[cfg(windows)]
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+
+#[cfg(windows)]
+fn load_icon(key: &str) -> Option<Vec<u8>> {
+    if key == "<folder>" {
+        return file_png("folder", FILE_ATTRIBUTE_DIRECTORY, SHGFI_USEFILEATTRIBUTES);
+    }
+    if let Some(extension) = key.strip_prefix('.') {
+        return file_png(
+            &format!("file.{extension}"),
+            FILE_ATTRIBUTE_NORMAL,
+            SHGFI_USEFILEATTRIBUTES,
+        );
+    }
+    file_png(key, 0, SHGFI_ADDOVERLAYS)
+}
+
+#[cfg(windows)]
+fn file_png(path: &str, attributes: u32, flags: u32) -> Option<Vec<u8>> {
+    use windows::Win32::UI::Shell::SHFILEINFOW;
+    use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+    use windows::core::PCWSTR;
+
+    let wide = crate::storage::wide(path);
+    let mut info = SHFILEINFOW::default();
+    let got = unsafe {
+        SHGetFileInfoW(
+            PCWSTR(wide.as_ptr()),
+            attributes,
+            &mut info,
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | flags,
+        )
+    };
+    if got == 0 || info.hIcon.is_invalid() {
+        return None;
+    }
+    let png = hicon_to_png(info.hIcon);
+    unsafe {
+        let _ = DestroyIcon(info.hIcon);
+    }
+    png
+}
+
+#[cfg(windows)]
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHGetFileInfoW(
+        path: windows::core::PCWSTR,
+        attributes: u32,
+        info: *mut windows::Win32::UI::Shell::SHFILEINFOW,
+        size: u32,
+        flags: u32,
+    ) -> usize;
+}
+
+/// A thumbnail for pictures, videos, and documents Windows can preview, or the
+/// file's icon at that size for everything else.
+#[cfg(windows)]
+fn shell_image(path: &str, size: u32) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
+    use windows::Win32::UI::Shell::{
+        IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF,
+        SIIGBF_BIGGERSIZEOK,
+    };
+    use windows::core::{HSTRING, Interface};
+
+    let item: IShellItem = unsafe {
+        SHCreateItemFromParsingName(
+            &HSTRING::from(path),
+            None::<&windows::Win32::System::Com::IBindCtx>,
+        )
+    }
+    .ok()?;
+    let factory: IShellItemImageFactory = item.cast().ok()?;
+    let bitmap = unsafe {
+        factory.GetImage(
+            SIZE {
+                cx: size as i32,
+                cy: size as i32,
+            },
+            SIIGBF(SIIGBF_BIGGERSIZEOK.0),
+        )
+    }
+    .ok()?;
+    let png = hbitmap_to_png(bitmap, true);
+    unsafe {
+        let _ = DeleteObject(HGDIOBJ::from(bitmap));
+    }
+    png
+}
+
+#[cfg(windows)]
+fn hicon_to_png(icon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
+
+    let mut info = ICONINFO::default();
+    unsafe { GetIconInfo(icon, &mut info).ok()? };
+    let png = if info.hbmColor.is_invalid() {
+        None
+    } else {
+        hbitmap_to_png(info.hbmColor, false)
+    };
+    if !info.hbmColor.is_invalid() {
+        unsafe {
+            let _ = DeleteObject(HGDIOBJ::from(info.hbmColor));
+        }
+    }
+    if !info.hbmMask.is_invalid() {
+        unsafe {
+            let _ = DeleteObject(HGDIOBJ::from(info.hbmMask));
+        }
+    }
+    png
+}
+
+#[cfg(windows)]
+fn hbitmap_to_png(
+    bitmap: windows::Win32::Graphics::Gdi::HBITMAP,
+    unpremultiply: bool,
+) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Gdi::{
+        BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, GetObjectW,
+        HGDIOBJ, ReleaseDC,
+    };
+
+    let mut description = BITMAP::default();
+    let written = unsafe {
+        GetObjectW(
+            HGDIOBJ::from(bitmap),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some((&mut description as *mut BITMAP).cast()),
+        )
+    };
+    if written == 0 {
+        return None;
+    }
+    let width = description.bmWidth;
+    let height = description.bmHeight.unsigned_abs();
+    if width <= 0 || height == 0 || width > 2048 || height > 2048 {
+        return None;
+    }
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -(height as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            ..BITMAPINFOHEADER::default()
+        },
+        ..BITMAPINFO::default()
+    };
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    let hdc = unsafe { GetDC(None) };
+    if hdc.is_invalid() {
+        return None;
+    }
+    let lines = unsafe {
+        GetDIBits(
+            hdc,
+            bitmap,
+            0,
+            height,
+            Some(pixels.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        )
+    };
+    unsafe {
+        ReleaseDC(None, hdc);
+    }
+    if lines <= 0 {
+        return None;
+    }
+    for chunk in pixels.chunks_exact_mut(4) {
+        chunk.swap(0, 2);
+    }
+    if pixels.chunks_exact(4).all(|chunk| chunk[3] == 0) {
+        for chunk in pixels.chunks_exact_mut(4) {
+            chunk[3] = 255;
+        }
+    } else if unpremultiply {
+        for chunk in pixels.chunks_exact_mut(4) {
+            let alpha = chunk[3] as u32;
+            if alpha == 0 || alpha == 255 {
+                continue;
+            }
+            for channel in &mut chunk[..3] {
+                *channel = ((*channel as u32) * 255 / alpha).min(255) as u8;
+            }
+        }
+    }
+    encode_rgba(width as u32, height, &pixels)
+}
+
+#[cfg(windows)]
+fn encode_rgba(width: u32, height: u32, pixels: &[u8]) -> Option<Vec<u8>> {
+    use image::ImageEncoder;
+
+    let mut output = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut output);
+    encoder
+        .write_image(pixels, width, height, image::ExtendedColorType::Rgba8)
+        .ok()?;
+    Some(output)
+}

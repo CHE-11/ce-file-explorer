@@ -1,0 +1,21 @@
+---
+description: Persisted app settings must keep loading after schema changes and migrations.
+alwaysApply: true
+---
+
+# Settings compatibility
+
+Users already have a settings folder. `ce-file-explorer.json` is the portable file (`PortableFile` in `src-tauri/src/app_settings.rs`). `settings.json` is the local store; it also holds the explorer session (panes, tabs, widths) under `explorerSession`. A new build must open those files, keep every value the user already set, and apply defaults only for data the file does not contain.
+
+- Add a field with `#[serde(default)]` already on `PortableFile` or `ExplorerFile`, plus a `Default` value. An older file that omits the key must still deserialize. Mirror the field on `AppSettings` or `ExplorerSettings` in `types/app.ts` and in the UI that reads it. Wire names stay `camelCase`.
+- Rename or move a field by still reading the old key (`#[serde(alias = "...")]` or an explicit load) and writing the new key. Do not make the user edit the file.
+- Change what a value means by mapping the old value on load. Retired or unknown values fall back to the current default. A bad value is not a reason to reject the file.
+- Removing a field must leave old files loadable. Do not add `deny_unknown_fields`.
+- Run a migration on read. The next save writes the current shape. Loading an already-current file must change nothing.
+- Keep fields you still support through a load/save round trip. A save must not drop a value the new code understands.
+- A saved session can be stale or hand-edited. `restoreSession` in `frontend/src/lib/explorer-store.ts` repairs it instead of rejecting it.
+
+```rust
+// Older ce-file-explorer.json has no "folderSizes". It still loads.
+folder_sizes: bool, // Default::default()
+```

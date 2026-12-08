@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ce-file-explorer": {
+      "command": "node",
+      "args": ["${workspaceFolder}/mcp/dev-server.mjs"]
+    }
+  }
+}

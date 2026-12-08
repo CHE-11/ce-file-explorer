@@ -1,0 +1,27 @@
+---
+description: React and TypeScript conventions for the ce-file-explorer frontend.
+globs: frontend/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Frontend
+
+- Components live in `frontend/src/components/[ComponentName].tsx`. Explorer parts are in `components/Explorer/`, dialogs in `components/Dialogs/`, and the kept tools (Deep Search, Batch Rename, Recycle Bin) in `components/Modules/`.
+- Pages live in `frontend/src/pages/[PageName].page.tsx` and set `document.title`. The app has one page, `Explorer.page.tsx`.
+- Every HTML element gets an `id` as its first attribute. Rows use `pathId(path)` from `lib/format.ts` for a stable id.
+- Style with Tailwind. Merge classes with `cn()` from `frontend/src/lib/cn.ts`.
+- Explorer state lives in `lib/explorer-store.ts` (a reducer and context). Components read it with `useExplorer()` and change files through `useExplorerActions()` in `lib/explorer-actions.ts`.
+- The session (panes, tabs, widths) is saved to the local store. Explorer options and folder aliases are settings and are saved to `ce-file-explorer.json`.
+- WebView2 turns HTML drag events into native file drops, so in-app drag runs on pointer events in `lib/drag.ts`. Mark drop targets with `data-drop-path`, `data-drop-favorites`, or `data-drop-recycle`.
+
+```tsx
+export function ExplorerPage() {
+  useEffect(() => {
+    document.title = "ce-file-explorer";
+  }, []);
+
+  return <main id="explorer-page">...</main>;
+}
+```
+
+A new IPC call needs three pieces: a Rust command, a camelCase type in `types/`, and a wrapper in `frontend/src/lib/`.

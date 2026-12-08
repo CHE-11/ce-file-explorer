@@ -1,0 +1,15 @@
+{
+  "name": "ce-file-explorer",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "pnpm --dir frontend dev",
+    "build": "pnpm --dir frontend build",
+    "version:bump": "node scripts/bump-version.mjs",
+    "build:exe": "node scripts/build-exe.mjs",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -1,0 +1,41 @@
+export type DriveKind = "fixed" | "removable" | "network" | "optical" | "ram" | "unknown";
+
+export type DriveInfo = {
+  /** Like `C:`. */
+  letter: string;
+  label: string;
+  fileSystem: string;
+  total: number;
+  free: number;
+  removable: boolean;
+  kind: DriveKind;
+  ntfs: boolean;
+};
+
+export type RuleProblem = {
+  /** 1-based. */
+  line: number;
+  text: string;
+  message: string;
+};
+
+/** Size of a file or folder, measured on request. */
+export type MeasuredPath = {
+  path: string;
+  size: number;
+  files: number;
+};
+
+export type RemoveFailure = {
+  path: string;
+  reason: string;
+};
+
+export type RemoveResult = {
+  removed: number;
+  bytes: number;
+  /** The items went to the Recycle Bin, so the space returns when it is emptied. */
+  recycled: boolean;
+  failed: RemoveFailure[];
+  failedCount: number;
+};

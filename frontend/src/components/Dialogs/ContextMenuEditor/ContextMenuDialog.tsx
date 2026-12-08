@@ -1,0 +1,320 @@
+import { Copy, PanelRightClose, PanelRightOpen, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ContextMenuEntry, ContextMenuMode, ContextMenus } from "../../../../../types/app";
+import {
+  CONTEXT_MENU_MODE_IDS,
+  CONTEXT_MENU_MODES,
+  builtinCommand,
+  defaultContextMenu,
+  effectiveContextMenu,
+  entryIcon,
+  isDefaultContextMenu,
+  modeInfo,
+  sameContextMenu,
+  savedContextMenu,
+  trimSeparators,
+} from "../../../lib/context-menu";
+import { cn } from "../../../lib/cn";
+import { useExplorer } from "../../../lib/explorer-store";
+import { useMenuDrag, type MenuDragPayload } from "../../../lib/menu-editor-drag";
+import { Button } from "../../Button";
+import { ContextMenuAvailable } from "./ContextMenuAvailable";
+import { ContextMenuModeTabs } from "./ContextMenuModeTabs";
+import { ContextMenuPreview } from "./ContextMenuPreview";
+import { ContextMenuSelected } from "./ContextMenuSelected";
+import { Dialog } from "../Dialog";
+
+/** Edits the right-click menus: one per kind of target, with built-in commands, Open in apps, and scripts. */
+export function ContextMenuDialog() {
+  const { state, dispatch } = useExplorer();
+  const menus = state.settings.contextMenus;
+  const close = () => dispatch({ type: "contextMenuEditor", open: false });
+  if (!state.contextMenuEditor) {
+    return null;
+  }
+  return (
+    <ContextMenuEditor
+      key={CONTEXT_MENU_MODE_IDS.map((mode) => menus[mode].map((entry) => entry.id).join("|")).join("/")}
+      saved={menus}
+      onClose={close}
+      onSave={(contextMenus) => {
+        dispatch({ type: "settings", settings: { ...state.settings, contextMenus } });
+        close();
+      }}
+    />
+  );
+}
+
+function draftsFrom(saved: ContextMenus): ContextMenus {
+  const out = {} as ContextMenus;
+  for (const mode of CONTEXT_MENU_MODE_IDS) {
+    out[mode] = effectiveContextMenu(saved, mode);
+  }
+  return out;
+}
+
+function ContextMenuEditor({ saved, onClose, onSave }: { saved: ContextMenus; onClose: () => void; onSave: (menus: ContextMenus) => void }) {
+  const initial = useMemo(() => draftsFrom(saved), [saved]);
+  const [drafts, setDrafts] = useState<ContextMenus>(initial);
+  const [mode, setMode] = useState<ContextMenuMode>("file");
+  const [selectedId, setSelectedId] = useState("");
+  const [showPreview, setShowPreview] = useState(true);
+  const listRef = useRef<HTMLDivElement>(null);
+  const rows = drafts[mode];
+
+  const changed = useMemo(() => new Set(CONTEXT_MENU_MODE_IDS.filter((each) => !sameContextMenu(drafts[each], initial[each]))), [drafts, initial]);
+  const allDefault = CONTEXT_MENU_MODE_IDS.every((each) => isDefaultContextMenu(each, drafts[each]));
+  const modeDefault = isDefaultContextMenu(mode, rows);
+
+  const setRows = useCallback(
+    (update: (rows: ContextMenuEntry[]) => ContextMenuEntry[]) => {
+      setDrafts((current) => ({ ...current, [mode]: update(current[mode]) }));
+    },
+    [mode],
+  );
+
+  const insertAt = useCallback(
+    (added: ContextMenuEntry[], at: number | null) => {
+      setRows((current) => {
+        const present = new Set(current.filter((entry) => entry.kind === "builtin").map((entry) => entry.builtin));
+        const fresh = added.filter((entry) => entry.kind !== "builtin" || !present.has(entry.builtin));
+        if (fresh.length === 0) {
+          return current;
+        }
+        const index = at ?? current.length;
+        return [...current.slice(0, index), ...fresh, ...current.slice(index)];
+      });
+      const last = added[added.length - 1];
+      if (last) {
+        setSelectedId(last.id);
+      }
+    },
+    [setRows],
+  );
+
+  const add = (added: ContextMenuEntry[]) => {
+    const selectedIndex = rows.findIndex((entry) => entry.id === selectedId);
+    insertAt(added, selectedIndex >= 0 ? selectedIndex + 1 : null);
+  };
+
+  const onDrop = useCallback(
+    (payload: MenuDragPayload, index: number) => {
+      if (payload.kind === "new") {
+        insertAt([payload.make()], index);
+        return;
+      }
+      setRows((current) => {
+        const from = current.findIndex((entry) => entry.id === payload.id);
+        if (from < 0) {
+          return current;
+        }
+        const to = from < index ? index - 1 : index;
+        if (to === from) {
+          return current;
+        }
+        const copy = current.slice();
+        const [row] = copy.splice(from, 1);
+        copy.splice(to, 0, row);
+        return copy;
+      });
+      setSelectedId(payload.id);
+    },
+    [insertAt, setRows],
+  );
+
+  const { drag, begin, consumeClick } = useMenuDrag(listRef, onDrop);
+
+  const update = (id: string, patch: Partial<ContextMenuEntry>) => {
+    setRows((current) => current.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
+  };
+  const move = (id: string, delta: number) => {
+    setRows((current) => {
+      const index = current.findIndex((entry) => entry.id === id);
+      const next = index + delta;
+      if (index < 0 || next < 0 || next >= current.length) {
+        return current;
+      }
+      const copy = current.slice();
+      const [row] = copy.splice(index, 1);
+      copy.splice(next, 0, row);
+      return copy;
+    });
+  };
+  const remove = (id: string) => {
+    setRows((current) => current.filter((entry) => entry.id !== id));
+    setSelectedId((current) => (current === id ? "" : current));
+  };
+  const switchMode = (next: ContextMenuMode) => {
+    setMode(next);
+    setSelectedId("");
+  };
+  const copyFrom = (source: ContextMenuMode) => {
+    setRows(() =>
+      trimSeparators(drafts[source].filter((entry) => entry.kind !== "builtin" || (builtinCommand(entry.builtin)?.modes.includes(mode) ?? false)).map((entry) => ({ ...entry }))),
+    );
+    setSelectedId("");
+  };
+  const resetMode = () => {
+    setRows(() => defaultContextMenu(mode));
+    setSelectedId("");
+  };
+  const resetAll = () => {
+    const next = {} as ContextMenus;
+    for (const each of CONTEXT_MENU_MODE_IDS) {
+      next[each] = defaultContextMenu(each);
+    }
+    setDrafts(next);
+    setSelectedId("");
+  };
+  const save = useCallback(() => {
+    const next = {} as ContextMenus;
+    for (const each of CONTEXT_MENU_MODE_IDS) {
+      next[each] = savedContextMenu(each, drafts[each]);
+    }
+    onSave(next);
+  }, [drafts, onSave]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        save();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [save]);
+
+  const info = modeInfo(mode);
+  const draggedId = drag?.payload.kind === "row" ? drag.payload.id : null;
+  const dragged = draggedId ? rows.find((entry) => entry.id === draggedId) : null;
+  const GhostIcon = dragged ? entryIcon(dragged) : null;
+
+  return (
+    <Dialog
+      id="context-menu-editor"
+      title="Right-click menu"
+      open
+      onClose={onClose}
+      panelClassName="h-[min(58rem,92vh)] max-h-[92vh] w-[min(76rem,94vw)] max-w-none"
+      bodyClassName="flex min-h-0 flex-col p-0"
+      headerActions={
+        <>
+          {changed.size > 0 ? (
+            <span id="context-menu-editor-unsaved" className="flex items-center gap-1.5 rounded-full bg-amber-300/10 px-2 py-0.5 text-xs text-amber-300">
+              <span id="context-menu-editor-unsaved-dot" className="size-1.5 rounded-full bg-amber-300" />
+              Unsaved changes in {changed.size} {changed.size === 1 ? "menu" : "menus"}
+            </span>
+          ) : null}
+          <Button
+            id="context-menu-editor-preview-toggle"
+            variant="ghost"
+            size="sm"
+            aria-pressed={showPreview}
+            title={showPreview ? "Hide preview" : "Show preview"}
+            onClick={() => setShowPreview((value) => !value)}
+          >
+            {showPreview ? (
+              <PanelRightClose id="context-menu-editor-preview-toggle-icon" className="size-4" aria-hidden="true" />
+            ) : (
+              <PanelRightOpen id="context-menu-editor-preview-toggle-icon" className="size-4" aria-hidden="true" />
+            )}
+            Preview
+          </Button>
+        </>
+      }
+    >
+      <div id="context-menu-editor-top" className="flex flex-col gap-2 border-b border-zinc-800 px-4 pt-3 pb-3">
+        <ContextMenuModeTabs mode={mode} drafts={drafts} changed={changed} onMode={switchMode} />
+        <p id="context-menu-editor-mode-description" className="text-xs text-zinc-500">
+          <span id="context-menu-editor-mode-description-label" className="font-medium text-zinc-300">
+            {info.label}:
+          </span>{" "}
+          {info.description} {modeDefault ? "This menu follows the built-in layout." : "This menu is customized."}
+        </p>
+      </div>
+      <div
+        id="context-menu-editor-columns"
+        role="tabpanel"
+        aria-labelledby={`context-menu-editor-mode-${mode}`}
+        className={cn("grid min-h-0 flex-1", showPreview ? "grid-cols-[19rem_minmax(0,1fr)_17rem]" : "grid-cols-[19rem_minmax(0,1fr)]")}
+      >
+        <ContextMenuAvailable mode={mode} entries={rows} onAdd={add} onReveal={setSelectedId} onDragStart={begin} consumeClick={consumeClick} />
+        <ContextMenuSelected
+          entries={rows}
+          selectedId={selectedId}
+          listRef={listRef}
+          drag={drag}
+          onSelect={setSelectedId}
+          onChange={update}
+          onRemove={remove}
+          onMove={move}
+          onDragStart={begin}
+          consumeClick={consumeClick}
+        />
+        {showPreview ? <ContextMenuPreview mode={mode} entries={rows} selectedId={selectedId} onSelect={setSelectedId} /> : null}
+      </div>
+      <div id="context-menu-editor-actions" className="flex flex-wrap items-center gap-2 border-t border-zinc-800 bg-zinc-950/40 px-4 py-3">
+        <label id="context-menu-editor-copy-from-label" htmlFor="context-menu-editor-copy-from" className="sr-only">
+          Copy another menu into this one
+        </label>
+        <div id="context-menu-editor-copy-from-wrap" className="relative">
+          <Copy id="context-menu-editor-copy-from-icon" className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+          <select
+            id="context-menu-editor-copy-from"
+            value=""
+            onChange={(event) => {
+              const source = event.target.value as ContextMenuMode;
+              if (source) {
+                copyFrom(source);
+              }
+            }}
+            className="h-8 rounded-md border border-zinc-700 bg-zinc-900 pr-2 pl-7 text-sm text-zinc-200 outline-none hover:bg-zinc-800 focus:border-sky-500"
+          >
+            <option id="context-menu-editor-copy-from-placeholder" value="">
+              Copy from…
+            </option>
+            {CONTEXT_MENU_MODES.filter((each) => each.id !== mode).map((each) => (
+              <option id={`context-menu-editor-copy-from-${each.id}`} key={each.id} value={each.id}>
+                {each.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Button id="context-menu-editor-reset-mode" variant="ghost" disabled={modeDefault} onClick={resetMode} title={`Put the ${info.label} menu back to the built-in layout`}>
+          <RotateCcw id="context-menu-editor-reset-mode-icon" className="size-3.5" aria-hidden="true" />
+          Reset this menu
+        </Button>
+        <Button id="context-menu-editor-reset-all" variant="ghost" disabled={allDefault} onClick={resetAll} title="Put every menu back to the built-in layout">
+          Reset all menus
+        </Button>
+        <span id="context-menu-editor-actions-spacer" className="flex-1" />
+        <span id="context-menu-editor-save-hint" className="hidden text-xs text-zinc-500 md:inline">
+          Ctrl+S to save
+        </span>
+        <Button id="context-menu-editor-cancel" variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button id="context-menu-editor-save" variant="primary" onClick={save}>
+          Save
+        </Button>
+      </div>
+      {drag ? (
+        <div
+          id="context-menu-editor-drag-ghost"
+          aria-hidden="true"
+          style={{ left: drag.x + 14, top: drag.y + 10 }}
+          className={cn(
+            "pointer-events-none fixed z-50 flex max-w-64 items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm shadow-2xl",
+            drag.index === null ? "border-zinc-700 bg-zinc-900 text-zinc-400" : "border-sky-500/60 bg-zinc-900 text-zinc-100",
+          )}
+        >
+          {GhostIcon ? <GhostIcon id="context-menu-editor-drag-ghost-icon" className="size-3.5 shrink-0 text-zinc-400" /> : null}
+          <span id="context-menu-editor-drag-ghost-label" className="truncate">
+            {drag.label}
+          </span>
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}

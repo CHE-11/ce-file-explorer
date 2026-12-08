@@ -1,0 +1,20 @@
+---
+description: ce-file-explorer product map, stack, and the frontend-to-Rust IPC boundary.
+alwaysApply: true
+---
+
+# Project
+
+A OneCommander-style file explorer for Windows. It has a left sidebar (drives, then a permanent Places group with This PC, the Recycle Bin, and folder aliases, then any other alias groups), one to three panes with tabs, details and thumbnail views, and a preview that sits beside one pane or along the bottom of each pane. Files move by drag and drop between panes, onto the sidebar, out to other apps, and in from other apps. Copy, move, and delete use the Windows shell. The kept tools are Deep Search (a pane tab), Batch Rename (a dialog for the selection), the Recycle Bin view, and folder sizes.
+
+- Frontend: `frontend/` — React 19, TypeScript, Tailwind 4, Vite 8. The `@` alias is `frontend/src`.
+- Backend: `src-tauri/` — Rust edition 2024, Tauri 2. Commands are registered in `src-tauri/src/lib.rs`. File system and shell commands are in `src-tauri/src/fs/`.
+- Shared IPC types: `types/app.ts`, `types/explorer.ts`, `types/storage.ts`, `types/deep-search.ts`, `types/rename.ts`. Do not put bridge types under `frontend/src` or inside the Rust crate.
+- Frontend wrappers: `frontend/src/lib/*-client.ts` (`app-client`, `fs-client`, `shell-client`, `storage-client`, `deep-search-client`, `rename-client`, `recycle-bin-client`). Components call those functions, not `invoke` directly.
+
+```ts
+// frontend/src/lib/fs-client.ts
+export function listDir(path: string) {
+  return invoke<DirListing>("fs_list_dir", { path });
+}
+```
