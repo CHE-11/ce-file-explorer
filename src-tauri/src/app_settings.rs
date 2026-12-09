@@ -794,9 +794,9 @@ struct PortableFile {
     theme: String,
     color_mode: String,
     deep_search: crate::deep_search::DeepSearchFile,
-    /// Watching is on and no folders are listed when an older file omits this.
-    #[serde(default)]
-    folder_rules: crate::folder_rules::FolderRulesFile,
+    /// Folder Rules is no longer used. The section stays so a save does not drop rules an older build wrote.
+    #[serde(default = "default_folder_rules")]
+    folder_rules: JsonValue,
     explorer: ExplorerFile,
 }
 
@@ -818,7 +818,7 @@ impl Default for PortableFile {
             theme: DEFAULT_THEME.to_string(),
             color_mode: DEFAULT_COLOR_MODE.to_string(),
             deep_search: crate::deep_search::DeepSearchFile::default(),
-            folder_rules: crate::folder_rules::FolderRulesFile::default(),
+            folder_rules: default_folder_rules(),
             explorer: ExplorerFile::default(),
         }
     }
@@ -1181,8 +1181,8 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
         folder_rules: section("folderRules")
-            .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or_default(),
+            .filter(JsonValue::is_object)
+            .unwrap_or_else(default_folder_rules),
         explorer: section("explorer")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
@@ -1375,7 +1375,9 @@ impl PortableFile {
         self.theme = normalize_theme(&self.theme);
         self.color_mode = normalize_color_mode(&self.color_mode);
         self.deep_search.normalize();
-        self.folder_rules.normalize();
+        if !self.folder_rules.is_object() {
+            self.folder_rules = default_folder_rules();
+        }
         self.explorer.normalize();
     }
 }
@@ -1417,24 +1419,6 @@ pub fn save_deep_search(
     next.normalize();
     let saved = next.clone();
     save_section(app, move |file| file.deep_search = next)?;
-    Ok(saved)
-}
-
-pub fn load_folder_rules(app: &AppHandle) -> Result<crate::folder_rules::FolderRulesFile, String> {
-    with_settings_lock(|| {
-        let mut file = load_locked(app)?.file.folder_rules;
-        file.normalize();
-        Ok(file)
-    })
-}
-
-pub fn save_folder_rules(
-    app: &AppHandle,
-    mut next: crate::folder_rules::FolderRulesFile,
-) -> Result<crate::folder_rules::FolderRulesFile, String> {
-    next.normalize();
-    let saved = next.clone();
-    save_section(app, move |file| file.folder_rules = next)?;
     Ok(saved)
 }
 
@@ -1535,6 +1519,10 @@ fn default_group_spacing() -> u32 {
 
 fn clamp_group_spacing(value: u32) -> u32 {
     value.min(MAX_GROUP_SPACING)
+}
+
+fn default_folder_rules() -> JsonValue {
+    json!({ "enabled": true, "folders": [] })
 }
 
 fn default_explorer_row_height() -> u32 {
@@ -1724,8 +1712,8 @@ mod tests {
         assert_eq!(loaded.theme, "zinc");
         assert_eq!(loaded.explorer, ExplorerFile::default());
         assert!(loaded.deep_search.show_ignore);
-        assert!(loaded.folder_rules.enabled);
-        assert!(loaded.folder_rules.folders.is_empty());
+        assert_eq!(loaded.folder_rules["enabled"], true);
+        assert!(loaded.folder_rules["folders"].as_array().unwrap().is_empty());
 
         let mut next = loaded;
         next.explorer.show_hidden = true;
@@ -1745,12 +1733,15 @@ mod tests {
             }],
         });
         next.deep_search.ignore = "node_modules/\r\n*.log".into();
-        next.folder_rules.folders.push(crate::folder_rules::WatchedFolder {
-            id: "folder-downloads".into(),
-            path: r"C:\Downloads".into(),
-            enabled: true,
-            rules: Vec::new(),
-        });
+        next.folder_rules["folders"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "id": "folder-downloads",
+                "path": r"C:\Downloads",
+                "enabled": true,
+                "rules": []
+            }));
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
 
@@ -1763,9 +1754,9 @@ mod tests {
         assert_eq!(saved.explorer.favorite_groups[0].items[0].label, "Repos");
         assert_eq!(saved.font_zoom, 130);
         assert_eq!(saved.deep_search.ignore, "node_modules/\n*.log");
-        assert!(saved.folder_rules.enabled);
-        assert_eq!(saved.folder_rules.folders[0].id, "folder-downloads");
-        assert_eq!(saved.folder_rules.folders[0].path, r"C:\Downloads");
+        assert_eq!(saved.folder_rules["enabled"], true);
+        assert_eq!(saved.folder_rules["folders"][0]["id"], "folder-downloads");
+        assert_eq!(saved.folder_rules["folders"][0]["path"], r"C:\Downloads");
         let raw = std::fs::read_to_string(&path).unwrap();
         assert_eq!(saved.explorer_zoom, 130);
         assert_eq!(saved.explorer_row_height, super::DEFAULT_EXPLORER_ROW_HEIGHT);

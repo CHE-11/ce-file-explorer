@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Columns2, Columns3, Command, Ellipsis, Eye, EyeOff, Files, FolderCog, FolderOpen, FolderSearch, FolderUp, History, Inbox, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
+import { AppWindow, Columns2, Columns3, Command, Ellipsis, Eye, EyeOff, Files, FolderOpen, FolderSearch, FolderUp, History, Inbox, Minimize, Minus, PanelBottom, PanelRight, RectangleHorizontal as SinglePane, Settings, SlidersHorizontal, Square, SquareMousePointer, X } from "lucide-react";
 import { Fragment, useEffect, useState, type MouseEvent } from "react";
 import type { PreviewPlacement } from "../../../types/app";
 import { openExplorerWindow } from "../lib/app-client";
@@ -125,9 +125,6 @@ export function Toolbar({ paneCount, previewVisible, previewPlacement, showHidde
         <Button id="toolbar-view-designer" variant="ghost" size="sm" title="File view designer" onClick={() => requestFileViewDesigner(state.session.activePane)}>
           <SlidersHorizontal id="toolbar-view-designer-icon" className="size-4" aria-hidden="true" />
         </Button>
-        <Button id="toolbar-folder-rules" variant="ghost" size="sm" title="Folder Rules" onClick={() => dispatch({ type: "folderRules", open: true })}>
-          <FolderCog id="toolbar-folder-rules-icon" className="size-4" aria-hidden="true" />
-        </Button>
         <Button id="toolbar-templates" variant="ghost" size="sm" title="File templates" onClick={() => void actions.openTemplates(state.session.activePane)}>
           <Files id="toolbar-templates-icon" className="size-4" aria-hidden="true" />
         </Button>
@@ -178,7 +175,6 @@ export function Toolbar({ paneCount, previewVisible, previewPlacement, showHidde
                 [
                   { id: "context-menu", label: "Right-click menu", Icon: SquareMousePointer, run: () => dispatch({ type: "contextMenuEditor", open: true }) },
                   { id: "view-designer", label: "File view designer", Icon: SlidersHorizontal, run: () => requestFileViewDesigner(state.session.activePane) },
-                  { id: "folder-rules", label: "Folder Rules", Icon: FolderCog, run: () => dispatch({ type: "folderRules", open: true }) },
                   { id: "templates", label: "File templates", Icon: Files, run: () => void actions.openTemplates(state.session.activePane) },
                   {
                     id: "basket",

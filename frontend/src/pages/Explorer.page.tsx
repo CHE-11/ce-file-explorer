@@ -9,7 +9,6 @@ import { CommandPalette } from "../components/Dialogs/CommandPalette";
 import { ConflictDialog } from "../components/Dialogs/ConflictDialog";
 import { ContextMenuDialog } from "../components/Dialogs/ContextMenuEditor/ContextMenuDialog";
 import { DeepSearchDialog } from "../components/Dialogs/DeepSearchDialog";
-import { FolderRulesDialog } from "../components/Dialogs/FolderRulesDialog";
 import { BatchRenameDialog } from "../components/Dialogs/BatchRenameDialog";
 import { BleachDialog } from "../components/Dialogs/BleachDialog";
 import { ConfirmDialog } from "../components/Dialogs/ConfirmDialog";
@@ -396,7 +395,6 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
       <BleachDialog />
       <AliasDialog />
       <DeepSearchDialog />
-      <FolderRulesDialog />
       <ContextMenuDialog />
       <SettingsDialog
         open={state.settingsOpen}
@@ -425,7 +423,6 @@ function dialogOpen(state: ExplorerState) {
   return (
     state.settingsOpen ||
     state.deepSearchOpen ||
-    state.folderRulesOpen ||
     state.contextMenuEditor ||
     state.commandPaletteOpen ||
     state.quickLook !== null ||

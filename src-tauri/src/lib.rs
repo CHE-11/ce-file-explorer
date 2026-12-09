@@ -2,7 +2,6 @@ mod app_settings;
 mod programs;
 mod com;
 mod deep_search;
-mod folder_rules;
 mod default_explorer;
 mod dev_feedback;
 mod fs;
@@ -391,7 +390,6 @@ fn save_app_settings(
             color_mode,
         },
     )?;
-    app.state::<folder_rules::FolderRules>().reload();
     Ok(saved)
 }
 
@@ -540,7 +538,6 @@ pub fn run() {
 
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_process::init())
@@ -551,7 +548,6 @@ pub fn run() {
         .manage(shred::Shredder::default())
         .manage(deep_search::DeepSearch::default())
         .setup(|app| {
-            app.manage(folder_rules::FolderRules::start(app.handle().clone()));
             app.manage(default_explorer::LaunchQueue::capture());
             if let Some(window) = app.get_webview_window("main") {
                 apply_window_icon(&window)?;
@@ -665,10 +661,6 @@ pub fn run() {
             deep_search::deep_search_settings,
             deep_search::deep_search_settings_save,
             deep_search::deep_search_check_ignore,
-            folder_rules::folder_rules_state,
-            folder_rules::folder_rules_activity,
-            folder_rules::folder_rules_save,
-            folder_rules::folder_rules_run,
             dev_feedback::dev_feedback_probe,
             dev_feedback::dev_feedback_push,
         ])
