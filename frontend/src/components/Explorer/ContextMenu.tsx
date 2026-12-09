@@ -73,7 +73,7 @@ function item(id: string, label: string, run: () => void, extra: Partial<Extract
 /** Which saved menu applies to what was right-clicked. */
 function menuMode(menu: ContextMenuState, paths: string[], singleFolder: string | null): ContextMenuMode {
   if (paths.length === 0) {
-    return "background";
+    return "folder";
   }
   if (menu.source === "sidebar") {
     return "sidebar";
@@ -508,7 +508,8 @@ function buildItems(
   const settings = state.settings;
   items.push(item("new-folder", "New folder", () => void actions.createNew(pane, "folder"), { icon: FolderPlus, shortcut: "Ctrl+Shift+N" }));
   items.push(item("new-file", "New text file", () => void actions.createNew(pane, "file"), { icon: FilePlus }));
-  items.push(item("paste", "Paste", () => void actions.paste(pane), { icon: ClipboardPaste, shortcut: "Ctrl+V" }));
+  items.push(separator("clip-sep"));
+  items.push(item("paste-into", "Paste", () => void actions.paste(pane), { icon: ClipboardPaste, shortcut: "Ctrl+V" }));
   items.push(separator("view-sep"));
   items.push(item("refresh", "Refresh", () => actions.refresh(pane), { icon: RotateCw, shortcut: "F5" }));
   items.push(
@@ -546,16 +547,17 @@ function buildItems(
   items.push(item("toggle-hidden", "Show hidden items", () => actions.toggleSetting("showHidden"), { checked: settings.showHidden, shortcut: "Ctrl+H" }));
   items.push(item("toggle-extensions", "Show file extensions", () => actions.toggleSetting("showExtensions"), { checked: settings.showExtensions }));
   items.push(item("toggle-sizes", "Show folder sizes", () => actions.toggleSetting("folderSizes"), { checked: settings.folderSizes }));
-  items.push(separator("folder-sep"));
-  items.push(item("alias-folder", "Create alias…", () => actions.startAlias(folder), { icon: FolderSymlink }));
-  items.push(item("copy-folder-path", "Copy folder path", () => void actions.copyText(folder, "path"), { icon: ClipboardCopy }));
-  items.push(item("terminal-here", "Open in Terminal", () => void actions.terminal(folder), { icon: SquareTerminal }));
-  items.push(item("search-folder", "Deep Search here", () => actions.openSearch(pane, folder), { icon: FolderSearch }));
-  items.push(item("reveal-folder", "Show in File Explorer", () => void actions.reveal(folder), { icon: ExternalLink }));
-  items.push(separator("bg-props-sep"));
-  items.push(item("folder-properties", "Properties", () => void actions.properties([folder]), { icon: Info }));
-  items.push(item("folder-more", "More options", () => void actions.nativeMenu(pane, folder, []), { icon: MoreHorizontal }));
-  const config = state.settings.contextMenus.background;
+  items.push(separator("tools-sep"));
+  items.push(item("alias", "Create alias…", () => actions.startAlias(folder), { icon: FolderSymlink }));
+  items.push(item("copy-path", "Copy path", () => void actions.copyText(folder, "path"), { icon: ClipboardCopy, shortcut: "Ctrl+Shift+C" }));
+  items.push(item("copy-name", "Copy name", () => void actions.copyText(nameOf(folder), "name"), { icon: ClipboardCopy }));
+  items.push(item("terminal", "Open in Terminal", () => void actions.terminal(folder), { icon: SquareTerminal }));
+  items.push(item("search-here", "Deep Search here", () => actions.openSearch(pane, folder), { icon: FolderSearch }));
+  items.push(item("reveal", "Show in File Explorer", () => void actions.reveal(folder), { icon: ExternalLink }));
+  items.push(separator("props-sep"));
+  items.push(item("properties", "Properties", () => void actions.properties([folder]), { icon: Info, shortcut: "Alt+Enter" }));
+  items.push(item("more", "More options", () => void actions.nativeMenu(pane, folder, []), { icon: MoreHorizontal }));
+  const config = state.settings.contextMenus.folder;
   return arrangeMenu(items, config, customRows(menu, config, actions));
 }
 
@@ -565,10 +567,24 @@ function isFavoriteRow(entry: Item) {
   return entry.kind === "separator" ? entry.id === "fav-sep" : entry.id.startsWith("fav-");
 }
 
+function collapseSeparators(rows: Item[]): Item[] {
+  const out: Item[] = [];
+  for (const row of rows) {
+    if (row.kind === "separator" && (out.length === 0 || out[out.length - 1].kind === "separator")) {
+      continue;
+    }
+    out.push(row);
+  }
+  while (out.length > 0 && out[out.length - 1].kind === "separator") {
+    out.pop();
+  }
+  return out;
+}
+
 /** Applies a saved menu. An empty config keeps the menu that was built in code. */
 function arrangeMenu(built: Item[], config: ContextMenuEntry[], customs: Item[]): Item[] {
   if (config.length === 0) {
-    return built;
+    return collapseSeparators(built);
   }
   const favorites = built.filter(isFavoriteRow);
   const byId = new Map(built.filter((entry) => entry.kind === "item" && !isFavoriteRow(entry)).map((entry) => [entry.id, entry]));
@@ -604,7 +620,7 @@ function arrangeMenu(built: Item[], config: ContextMenuEntry[], customs: Item[])
     }
     out.splice(at, 0, ...favorites);
   }
-  return out;
+  return collapseSeparators(out);
 }
 
 function customRows(menu: ContextMenuState, config: ContextMenuEntry[], actions: ReturnType<typeof useExplorerActions>): Item[] {

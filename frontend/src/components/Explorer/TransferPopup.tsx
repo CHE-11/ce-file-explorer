@@ -1,4 +1,4 @@
-import { Archive, Check, Copy, FolderInput, Layers, Loader2, Pause, Play, X } from "lucide-react";
+import { Archive, Check, ChevronDown, ChevronUp, Copy, FolderInput, Layers, Loader2, Pause, Play, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TransferProgress } from "../../../../types/explorer";
 import { cn } from "../../lib/cn";
@@ -202,6 +202,7 @@ function SpeedChart({ samples }: { samples: number[] }) {
 export function TransferPopup() {
   const [jobs, setJobs] = useState<Map<number, JobRecord>>(() => new Map());
   const [parallel, setParallel] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const revealTimers = useRef(new Map<number, number>());
   const hideTimers = useRef(new Map<number, number>());
@@ -294,6 +295,7 @@ export function TransferPopup() {
 
   useEffect(() => {
     if (visibleJobs.length === 0) {
+      setHidden(false);
       return;
     }
     const timer = window.setInterval(() => setNow(Date.now()), 500);
@@ -342,6 +344,78 @@ export function TransferPopup() {
     void setTransferParallel(next);
   };
 
+  if (hidden) {
+    const failed = progress.phase === "done" && progress.failed;
+    const finished = progress.phase === "done" && !progress.failed && !progress.aborted;
+    const summary = visibleJobs.length > 1 ? `${visibleJobs.length} transfers` : titleOf(progress);
+    return (
+      <aside
+        id="transfer-popup-minimized"
+        role="status"
+        aria-live="polite"
+        aria-label={`${summary} ${measuring ? "" : `${percent}%`}`.trim()}
+        className="fixed right-4 bottom-4 z-30 overflow-hidden rounded-full border border-zinc-700/90 bg-zinc-900/95 shadow-xl shadow-black/50 backdrop-blur-md select-none"
+      >
+        <button
+          id="transfer-popup-show"
+          type="button"
+          title={`${titleOf(progress)} — ${statsLine(progress)}${eta ? ` · ${eta}` : ""} (click to show)`}
+          aria-label="Show transfer dialog"
+          onClick={() => setHidden(false)}
+          className="relative flex items-center gap-2 px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:bg-zinc-800/80"
+        >
+          <span
+            id="transfer-popup-minimized-icon"
+            className={cn(
+              "flex size-5 shrink-0 items-center justify-center rounded-full",
+              failed
+                ? "bg-red-500/15 text-red-400"
+                : isPaused
+                  ? "bg-amber-500/15 text-amber-300"
+                  : finished
+                    ? "bg-emerald-500/15 text-emerald-400"
+                    : "bg-sky-500/15 text-sky-300",
+            )}
+          >
+            {measuring ? (
+              <Loader2 id="transfer-popup-minimized-spinner" className="size-3 animate-spin" aria-hidden="true" />
+            ) : isPaused ? (
+              <Pause id="transfer-popup-minimized-pause-icon" className="size-3" aria-hidden="true" />
+            ) : (
+              <Icon id="transfer-popup-minimized-glyph" className="size-3" aria-hidden="true" />
+            )}
+          </span>
+          <span id="transfer-popup-minimized-label" className="font-medium text-zinc-100">
+            {summary}
+          </span>
+          <span id="transfer-popup-minimized-percent" className="font-semibold text-sky-300 tabular-nums">
+            {measuring ? "…" : `${percent}%`}
+          </span>
+          {!measuring && !isPaused && running && progress.bytesPerSecond >= 1 ? (
+            <span id="transfer-popup-minimized-speed" className="text-[11px] text-zinc-400 tabular-nums">
+              {formatSpeed(progress.bytesPerSecond)}
+            </span>
+          ) : null}
+          <ChevronUp id="transfer-popup-show-icon" className="size-3.5 text-zinc-400" aria-hidden="true" />
+          <span id="transfer-popup-minimized-bar" className="pointer-events-none absolute right-0 bottom-0 left-0 h-0.5 bg-zinc-800">
+            {measuring ? (
+              <span id="transfer-popup-minimized-bar-fill" className="block h-full w-full animate-pulse bg-sky-500/50" />
+            ) : (
+              <span
+                id="transfer-popup-minimized-bar-fill"
+                className={cn(
+                  "block h-full transition-[width] duration-300",
+                  failed ? "bg-red-400" : isPaused ? "bg-amber-400" : finished ? "bg-emerald-400" : "bg-sky-400",
+                )}
+                style={{ width: `${percent}%` }}
+              />
+            )}
+          </span>
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside id="transfer-popup" role="status" aria-live="polite" aria-label={titleOf(progress)} className="fixed right-4 bottom-4 z-30 w-[23rem] overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-900/95 shadow-2xl shadow-black/50 backdrop-blur-md select-none">
       <div id="transfer-popup-accent" className="h-0.5 bg-gradient-to-r from-sky-400 via-sky-500/30 to-transparent" />
@@ -351,18 +425,30 @@ export function TransferPopup() {
             <Layers id="transfer-popup-queue-icon" className="size-3 text-sky-400" aria-hidden="true" />
             {visibleJobs.length === 1 ? "Transfer" : `${visibleJobs.length} active / queued`}
           </span>
-          <button
-            id="transfer-popup-parallel-toggle"
-            type="button"
-            title={parallel ? "Running up to 3 transfers in parallel" : "Running transfers sequentially in a queue"}
-            onClick={toggleParallel}
-            className={cn(
-              "rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-              parallel ? "bg-sky-500/20 text-sky-300" : "bg-zinc-800 text-zinc-400 hover:text-zinc-200",
-            )}
-          >
-            {parallel ? "Parallel" : "Queued"}
-          </button>
+          <div id="transfer-popup-queue-actions" className="flex items-center gap-1">
+            <button
+              id="transfer-popup-parallel-toggle"
+              type="button"
+              title={parallel ? "Running up to 3 transfers in parallel" : "Running transfers sequentially in a queue"}
+              onClick={toggleParallel}
+              className={cn(
+                "rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors",
+                parallel ? "bg-sky-500/20 text-sky-300" : "bg-zinc-800 text-zinc-400 hover:text-zinc-200",
+              )}
+            >
+              {parallel ? "Parallel" : "Queued"}
+            </button>
+            <button
+              id="transfer-popup-hide"
+              type="button"
+              title="Hide transfer dialog"
+              aria-label="Hide transfer dialog"
+              onClick={() => setHidden(true)}
+              className="rounded p-0.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <ChevronDown id="transfer-popup-hide-icon" className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div id="transfer-popup-header" className="flex items-start gap-2.5">

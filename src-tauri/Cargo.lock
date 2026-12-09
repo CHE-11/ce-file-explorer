@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "ce-file-explorer"
-version = "1.0.10"
+version = "1.0.11"
 dependencies = [
  "base64 0.22.1",
  "chrono",

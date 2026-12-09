@@ -313,6 +313,8 @@ pub struct ContextMenus {
     pub file: Vec<ContextMenuEntry>,
     pub folder: Vec<ContextMenuEntry>,
     pub multiple: Vec<ContextMenuEntry>,
+    /// Older Empty space menu. Read once to preserve custom actions, then folded into `folder` and no longer written.
+    #[serde(default, skip_serializing)]
     pub background: Vec<ContextMenuEntry>,
     pub sidebar: Vec<ContextMenuEntry>,
 }
@@ -352,6 +354,8 @@ const FOLDER_BUILTINS: &[&str] = &[
     "quick-look",
     "open-tab",
     "open-other",
+    "new-folder",
+    "new-file",
     "cut",
     "copy",
     "paste-into",
@@ -364,6 +368,16 @@ const FOLDER_BUILTINS: &[&str] = &[
     "delete",
     "delete-permanent",
     "bleach",
+    "refresh",
+    "select-all",
+    "invert-selection",
+    "select-pattern",
+    "toggle-flat-view",
+    "view-details",
+    "view-grid",
+    "toggle-hidden",
+    "toggle-extensions",
+    "toggle-sizes",
     "alias",
     "copy-path",
     "copy-name",
@@ -396,28 +410,6 @@ const MULTIPLE_BUILTINS: &[&str] = &[
     "properties",
     "more",
 ];
-const BACKGROUND_BUILTINS: &[&str] = &[
-    "new-folder",
-    "new-file",
-    "paste",
-    "refresh",
-    "select-all",
-    "invert-selection",
-    "select-pattern",
-    "toggle-flat-view",
-    "view-details",
-    "view-grid",
-    "toggle-hidden",
-    "toggle-extensions",
-    "toggle-sizes",
-    "alias-folder",
-    "copy-folder-path",
-    "terminal-here",
-    "search-folder",
-    "reveal-folder",
-    "folder-properties",
-    "folder-more",
-];
 const SIDEBAR_BUILTINS: &[&str] = &[
     "open",
     "open-tab",
@@ -432,13 +424,26 @@ const SIDEBAR_BUILTINS: &[&str] = &[
     "more",
 ];
 
+fn remap_legacy_builtin(builtin: &str) -> Option<&'static str> {
+    match builtin {
+        "paste" => Some("paste-into"),
+        "alias-folder" => Some("alias"),
+        "copy-folder-path" => Some("copy-path"),
+        "terminal-here" => Some("terminal"),
+        "search-folder" => Some("search-here"),
+        "reveal-folder" => Some("reveal"),
+        "folder-properties" => Some("properties"),
+        "folder-more" => Some("more"),
+        _ => None,
+    }
+}
+
 impl ContextMenus {
-    fn modes_mut(&mut self) -> [(&mut Vec<ContextMenuEntry>, &'static [&'static str]); 5] {
+    fn modes_mut(&mut self) -> [(&mut Vec<ContextMenuEntry>, &'static [&'static str]); 4] {
         [
             (&mut self.file, FILE_BUILTINS),
             (&mut self.folder, FOLDER_BUILTINS),
             (&mut self.multiple, MULTIPLE_BUILTINS),
-            (&mut self.background, BACKGROUND_BUILTINS),
             (&mut self.sidebar, SIDEBAR_BUILTINS),
         ]
     }
@@ -466,6 +471,59 @@ impl ContextMenus {
         }
         menus
     }
+
+    /// Moves custom rows from an older `background` menu into `folder`, then drops `background`.
+    fn fold_legacy_background(&mut self) {
+        if self.background.is_empty() {
+            return;
+        }
+        let mut background = std::mem::take(&mut self.background);
+        normalize_context_rows(&mut background);
+        let mut existing_keys: std::collections::HashSet<(String, String, String)> = self
+            .folder
+            .iter()
+            .filter(|entry| matches!(entry.kind.as_str(), "open" | "script"))
+            .map(|entry| (entry.kind.clone(), entry.label.clone(), entry.target.clone()))
+            .collect();
+        let mut existing_ids: std::collections::HashSet<String> =
+            self.folder.iter().map(|entry| entry.id.clone()).collect();
+        let mut extra_customs = Vec::new();
+        for entry in background {
+            if !matches!(entry.kind.as_str(), "open" | "script") {
+                continue;
+            }
+            let key = (entry.kind.clone(), entry.label.clone(), entry.target.clone());
+            if existing_keys.insert(key) && existing_ids.insert(entry.id.clone()) {
+                extra_customs.push(entry);
+            }
+        }
+        if extra_customs.is_empty() {
+            return;
+        }
+        if self.folder.is_empty() {
+            self.folder = FOLDER_BUILTINS
+                .iter()
+                .map(|id| ContextMenuEntry {
+                    id: format!("builtin:{id}"),
+                    kind: "builtin".into(),
+                    builtin: (*id).into(),
+                    label: String::new(),
+                    target: String::new(),
+                    enabled: true,
+                })
+                .collect();
+            self.folder.push(ContextMenuEntry {
+                id: "sep-background-custom".into(),
+                kind: "separator".into(),
+                builtin: String::new(),
+                label: String::new(),
+                target: String::new(),
+                enabled: true,
+            });
+        }
+        self.folder.extend(extra_customs);
+        normalize_context_rows(&mut self.folder);
+    }
 }
 
 fn trim_separators(rows: &mut Vec<ContextMenuEntry>) {
@@ -490,6 +548,14 @@ fn normalize_context_rows(rows: &mut Vec<ContextMenuEntry>) {
         entry.builtin = entry.builtin.trim().to_string();
         entry.label = entry.label.trim().to_string();
         entry.target = entry.target.trim().to_string();
+        if entry.kind == "builtin" {
+            if let Some(mapped) = remap_legacy_builtin(&entry.builtin) {
+                if entry.id == format!("builtin:{}", entry.builtin) {
+                    entry.id = format!("builtin:{mapped}");
+                }
+                entry.builtin = mapped.to_string();
+            }
+        }
     }
     let mut seen = std::collections::HashSet::new();
     rows.retain(|entry| {
@@ -649,6 +715,7 @@ impl ExplorerFile {
         for (rows, _) in self.context_menus.modes_mut() {
             normalize_context_rows(rows);
         }
+        self.context_menus.fold_legacy_background();
         self.hidden_columns = normalize_hidden_columns(self.hidden_columns.take());
         self.rename_presets.truncate(50);
         for preset in &mut self.rename_presets {
@@ -1745,21 +1812,55 @@ mod tests {
         );
         assert_eq!(
             ids(&file.context_menus.folder),
-            ["builtin:open", "builtin:open-tab", "sep-1", "script-1"]
+            [
+                "builtin:open",
+                "builtin:open-tab",
+                "sep-1",
+                "builtin:new-folder",
+                "script-1"
+            ]
         );
         assert!(!file.context_menus.folder[1].enabled);
-        assert_eq!(
-            ids(&file.context_menus.background),
-            ["builtin:new-folder", "script-1"]
-        );
+        assert!(file.context_menus.background.is_empty());
         assert_eq!(file.context_menus.file[2].target, "echo {path}");
 
         let raw = serde_json::to_string(&file).unwrap();
         assert!(!raw.contains("\"contextMenu\""));
+        assert!(!raw.contains("\"background\""));
         assert!(raw.contains("\"contextMenus\""));
         let mut again: ExplorerFile = serde_json::from_str(&raw).unwrap();
         again.normalize();
         assert_eq!(again, file);
+    }
+
+    #[test]
+    fn an_older_background_context_menu_folds_custom_rows_into_folder() {
+        let mut file: ExplorerFile = serde_json::from_str(
+            r#"{"contextMenus":{
+                "folder":[
+                    {"id":"builtin:paste","kind":"builtin","builtin":"paste","enabled":true},
+                    {"id":"builtin:terminal-here","kind":"builtin","builtin":"terminal-here","enabled":true}
+                ],
+                "background":[
+                    {"id":"builtin:new-folder","kind":"builtin","builtin":"new-folder","enabled":true},
+                    {"id":"open-vscode","kind":"open","label":"Open in VS Code","target":"C:\\VSCode\\Code.exe","enabled":true}
+                ]
+            }}"#,
+        )
+        .unwrap();
+        file.normalize();
+        assert!(file.context_menus.background.is_empty());
+        let ids = |rows: &[super::ContextMenuEntry]| {
+            rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(&file.context_menus.folder),
+            ["builtin:paste-into", "builtin:terminal", "open-vscode"]
+        );
+        assert_eq!(file.context_menus.folder[0].builtin, "paste-into");
+        assert_eq!(file.context_menus.folder[1].builtin, "terminal");
+        let raw = serde_json::to_string(&file).unwrap();
+        assert!(!raw.contains("\"background\""));
     }
 
     #[test]

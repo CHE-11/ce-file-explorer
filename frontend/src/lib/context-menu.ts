@@ -29,7 +29,6 @@ import {
   RotateCw,
   Scissors,
   SeparatorHorizontal,
-  SquareDashedMousePointer,
   SquareMousePointer,
   SquareTerminal,
   Trash2,
@@ -59,9 +58,8 @@ export type ContextMenuModeInfo = {
 
 export const CONTEXT_MENU_MODES: ContextMenuModeInfo[] = [
   { id: "file", label: "File", description: "One file is right-clicked.", icon: File },
-  { id: "folder", label: "Folder", description: "One folder is right-clicked, in a pane or on This PC.", icon: Folder },
+  { id: "folder", label: "Folder", description: "One folder is right-clicked, in a pane, on This PC, or in the empty area of an open folder.", icon: Folder },
   { id: "multiple", label: "Multiple selection", description: "Two or more items are selected and right-clicked.", icon: Files },
-  { id: "background", label: "Empty space", description: "The empty area of a folder is right-clicked.", icon: SquareDashedMousePointer },
   { id: "sidebar", label: "Sidebar item", description: "A drive or alias in the sidebar is right-clicked.", icon: PanelLeft },
 ];
 
@@ -69,7 +67,6 @@ const ITEMS: ContextMenuMode[] = ["file", "folder", "multiple"];
 const FOLDERS: ContextMenuMode[] = ["folder", "sidebar"];
 const SINGLE: ContextMenuMode[] = ["file", "folder", "sidebar"];
 const ANY_ITEM: ContextMenuMode[] = ["file", "folder", "multiple", "sidebar"];
-const BACKGROUND: ContextMenuMode[] = ["background"];
 
 /** Built-in commands the editor can show, hide, and reorder. The order and groups are the built-in menu. */
 export const BUILTIN_COMMANDS: BuiltinCommand[] = [
@@ -78,9 +75,11 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "open-tab", label: "Open in new tab", group: "Open", icon: PanelRight, shortcut: "Ctrl+Enter", modes: FOLDERS },
   { id: "open-other", label: "Open in other pane", group: "Open", icon: ArrowRightLeft, modes: FOLDERS },
   { id: "open-with", label: "Open with…", group: "Open", icon: ExternalLink, modes: ["file"] },
+  { id: "new-folder", label: "New folder", group: "New", icon: FolderPlus, shortcut: "Ctrl+Shift+N", modes: ["folder"] },
+  { id: "new-file", label: "New text file", group: "New", icon: FilePlus, modes: ["folder"] },
   { id: "cut", label: "Cut", group: "Clipboard", icon: Scissors, shortcut: "Ctrl+X", modes: ITEMS },
   { id: "copy", label: "Copy", group: "Clipboard", icon: Copy, shortcut: "Ctrl+C", modes: ITEMS },
-  { id: "paste-into", label: "Paste into folder", group: "Clipboard", icon: ClipboardPaste, modes: ["folder"] },
+  { id: "paste-into", label: "Paste", group: "Clipboard", icon: ClipboardPaste, shortcut: "Ctrl+V", modes: ["folder"] },
   { id: "copy-other", label: "Copy to other pane", group: "Clipboard", icon: Copy, modes: ITEMS },
   { id: "move-other", label: "Move to other pane", group: "Clipboard", icon: ArrowRightLeft, modes: ITEMS },
   { id: "add-to-basket", label: "Add to Drop Basket", group: "Clipboard", icon: Inbox, modes: ITEMS },
@@ -96,6 +95,16 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "delete", label: "Delete", group: "Edit", icon: Trash2, shortcut: "Del", danger: true, modes: ITEMS },
   { id: "delete-permanent", label: "Delete permanently", group: "Edit", icon: X, shortcut: "Shift+Del", danger: true, modes: ITEMS },
   { id: "bleach", label: "BleachBit shred…", group: "Edit", icon: Flame, shortcut: "Ctrl+Shift+Del", danger: true, modes: ITEMS },
+  { id: "refresh", label: "Refresh", group: "View", icon: RotateCw, shortcut: "F5", modes: ["folder"] },
+  { id: "select-all", label: "Select all", group: "View", icon: SquareMousePointer, shortcut: "Ctrl+A", modes: ["folder"] },
+  { id: "invert-selection", label: "Invert selection", group: "View", icon: SquareMousePointer, shortcut: "Ctrl+I", modes: ["folder"] },
+  { id: "select-pattern", label: "Select by pattern…", group: "View", icon: Filter, shortcut: "Ctrl+Shift+A", modes: ["folder"] },
+  { id: "toggle-flat-view", label: "Flat view", group: "View", icon: Folder, shortcut: "Ctrl+B", toggle: true, modes: ["folder"] },
+  { id: "view-details", label: "Details view", group: "View", icon: List, toggle: true, modes: ["folder"] },
+  { id: "view-grid", label: "Thumbnail view", group: "View", icon: LayoutGrid, toggle: true, modes: ["folder"] },
+  { id: "toggle-hidden", label: "Show hidden items", group: "View", icon: Eye, shortcut: "Ctrl+H", toggle: true, modes: ["folder"] },
+  { id: "toggle-extensions", label: "Show file extensions", group: "View", icon: Eye, toggle: true, modes: ["folder"] },
+  { id: "toggle-sizes", label: "Show folder sizes", group: "View", icon: Eye, toggle: true, modes: ["folder"] },
   { id: "alias", label: "Create alias…", group: "Tools", icon: FolderSymlink, modes: FOLDERS },
   { id: "aliases", label: "Create aliases", group: "Tools", icon: FolderSymlink, modes: ["multiple"] },
   { id: "copy-path", label: "Copy path", group: "Tools", icon: ClipboardCopy, shortcut: "Ctrl+Shift+C", modes: ANY_ITEM },
@@ -105,27 +114,19 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "reveal", label: "Show in File Explorer", group: "Tools", icon: ExternalLink, modes: SINGLE },
   { id: "properties", label: "Properties", group: "Properties", icon: Info, shortcut: "Alt+Enter", modes: ANY_ITEM },
   { id: "more", label: "More options", group: "Properties", icon: MoreHorizontal, modes: ANY_ITEM },
-  { id: "new-folder", label: "New folder", group: "New and paste", icon: FolderPlus, shortcut: "Ctrl+Shift+N", modes: BACKGROUND },
-  { id: "new-file", label: "New text file", group: "New and paste", icon: FilePlus, modes: BACKGROUND },
-  { id: "paste", label: "Paste", group: "New and paste", icon: ClipboardPaste, shortcut: "Ctrl+V", modes: BACKGROUND },
-  { id: "refresh", label: "Refresh", group: "View", icon: RotateCw, shortcut: "F5", modes: BACKGROUND },
-  { id: "select-all", label: "Select all", group: "View", icon: SquareMousePointer, shortcut: "Ctrl+A", modes: BACKGROUND },
-  { id: "invert-selection", label: "Invert selection", group: "View", icon: SquareMousePointer, shortcut: "Ctrl+I", modes: BACKGROUND },
-  { id: "select-pattern", label: "Select by pattern…", group: "View", icon: Filter, shortcut: "Ctrl+Shift+A", modes: BACKGROUND },
-  { id: "toggle-flat-view", label: "Flat view", group: "View", icon: Folder, shortcut: "Ctrl+B", toggle: true, modes: BACKGROUND },
-  { id: "view-details", label: "Details view", group: "View", icon: List, toggle: true, modes: BACKGROUND },
-  { id: "view-grid", label: "Thumbnail view", group: "View", icon: LayoutGrid, toggle: true, modes: BACKGROUND },
-  { id: "toggle-hidden", label: "Show hidden items", group: "View", icon: Eye, shortcut: "Ctrl+H", toggle: true, modes: BACKGROUND },
-  { id: "toggle-extensions", label: "Show file extensions", group: "View", icon: Eye, toggle: true, modes: BACKGROUND },
-  { id: "toggle-sizes", label: "Show folder sizes", group: "View", icon: Eye, toggle: true, modes: BACKGROUND },
-  { id: "alias-folder", label: "Create alias for this folder…", group: "This folder", icon: FolderSymlink, modes: BACKGROUND },
-  { id: "copy-folder-path", label: "Copy folder path", group: "This folder", icon: ClipboardCopy, modes: BACKGROUND },
-  { id: "terminal-here", label: "Open folder in Terminal", group: "This folder", icon: SquareTerminal, modes: BACKGROUND },
-  { id: "search-folder", label: "Deep Search this folder", group: "This folder", icon: FolderSearch, modes: BACKGROUND },
-  { id: "reveal-folder", label: "Show folder in File Explorer", group: "This folder", icon: ExternalLink, modes: BACKGROUND },
-  { id: "folder-properties", label: "Folder properties", group: "Folder properties", icon: Info, modes: BACKGROUND },
-  { id: "folder-more", label: "More options for the folder", group: "Folder properties", icon: MoreHorizontal, modes: BACKGROUND },
 ];
+
+/** Older Empty space built-in ids folded into the Folder menu. */
+const LEGACY_BACKGROUND_BUILTINS: Record<string, string> = {
+  paste: "paste-into",
+  "alias-folder": "alias",
+  "copy-folder-path": "copy-path",
+  "terminal-here": "terminal",
+  "search-folder": "search-here",
+  "reveal-folder": "reveal",
+  "folder-properties": "properties",
+  "folder-more": "more",
+};
 
 export const CONTEXT_MENU_MODE_IDS: ContextMenuMode[] = CONTEXT_MENU_MODES.map((mode) => mode.id);
 
@@ -190,7 +191,7 @@ export function modeInfo(mode: ContextMenuMode) {
 }
 
 export function emptyContextMenus(): ContextMenus {
-  return { file: [], folder: [], multiple: [], background: [], sidebar: [] };
+  return { file: [], folder: [], multiple: [], sidebar: [] };
 }
 
 export function builtinEntry(command: BuiltinCommand): ContextMenuEntry {
@@ -200,10 +201,16 @@ export function builtinEntry(command: BuiltinCommand): ContextMenuEntry {
 /** The menu a mode uses before anyone customizes it. */
 export function defaultContextMenu(mode: ContextMenuMode): ContextMenuEntry[] {
   const entries: ContextMenuEntry[] = [];
+  const seenSeparators = new Set<string>();
   let group = "";
   for (const command of commandsForMode(mode)) {
     if (group && command.group !== group) {
-      entries.push(blank("separator", `sep-${command.group}`));
+      let sepId = `sep-${command.group}`;
+      if (seenSeparators.has(sepId)) {
+        sepId = `${sepId}-${entries.length}`;
+      }
+      seenSeparators.add(sepId);
+      entries.push(blank("separator", sepId));
     }
     group = command.group;
     entries.push(builtinEntry(command));
@@ -266,7 +273,10 @@ export function normalizeContextMenu(value: ContextMenuEntry[] | undefined): Con
       changed = true;
       continue;
     }
-    const id = entry.id.trim();
+    const rawId = entry.id.trim();
+    const rawBuiltin = typeof entry.builtin === "string" ? entry.builtin.trim() : "";
+    const builtin = entry.kind === "builtin" ? (LEGACY_BACKGROUND_BUILTINS[rawBuiltin] ?? rawBuiltin) : rawBuiltin;
+    const id = entry.kind === "builtin" && builtin !== rawBuiltin && rawId === `builtin:${rawBuiltin}` ? `builtin:${builtin}` : rawId;
     if (!id || seen.has(id)) {
       changed = true;
       continue;
@@ -275,7 +285,7 @@ export function normalizeContextMenu(value: ContextMenuEntry[] | undefined): Con
     const cleaned: ContextMenuEntry = {
       id,
       kind: entry.kind,
-      builtin: typeof entry.builtin === "string" ? entry.builtin.trim() : "",
+      builtin,
       label: typeof entry.label === "string" ? entry.label.trim() : "",
       target: typeof entry.target === "string" ? entry.target : "",
       enabled: entry.enabled !== false,
@@ -307,19 +317,45 @@ export function migrateLegacyContextMenu(legacy: ContextMenuEntry[]): ContextMen
   return menus;
 }
 
-/** Repairs `contextMenus` and folds in an older `contextMenu`. Returns the same object when nothing changes. */
+/** Repairs `contextMenus` and folds in an older `contextMenu` or `background` menu. Returns the same object when nothing changes. */
 export function normalizeContextMenus(value: ContextMenus | undefined, legacy: ContextMenuEntry[] | undefined): ContextMenus {
   const source = value && typeof value === "object" ? value : emptyContextMenus();
   const legacyRows = normalizeContextMenu(legacy);
-  const allEmpty = CONTEXT_MENU_MODE_IDS.every((mode) => !Array.isArray(source[mode]) || source[mode].length === 0);
+  const rawBackground = (source as { background?: ContextMenuEntry[] }).background;
+  const backgroundRows = normalizeContextMenu(rawBackground);
+  const allEmpty =
+    CONTEXT_MENU_MODE_IDS.every((mode) => !Array.isArray(source[mode]) || source[mode].length === 0) && backgroundRows.length === 0;
   if (allEmpty && legacyRows.length > 0) {
     return migrateLegacyContextMenu(legacyRows);
   }
-  let changed = source !== value;
+  let changed = source !== value || rawBackground !== undefined;
   const next = emptyContextMenus();
   for (const mode of CONTEXT_MENU_MODE_IDS) {
     next[mode] = normalizeContextMenu(source[mode]);
     if (next[mode] !== source[mode]) {
+      changed = true;
+    }
+  }
+  if (backgroundRows.length > 0) {
+    const existingKeys = new Set(next.folder.filter((entry) => entry.kind === "open" || entry.kind === "script").map((entry) => `${entry.kind}:${entry.label}:${entry.target}`));
+    const existingIds = new Set(next.folder.map((entry) => entry.id));
+    const extraCustoms = backgroundRows.filter((entry) => {
+      if (entry.kind !== "open" && entry.kind !== "script") {
+        return false;
+      }
+      const key = `${entry.kind}:${entry.label}:${entry.target}`;
+      if (existingKeys.has(key) || existingIds.has(entry.id)) {
+        return false;
+      }
+      existingKeys.add(key);
+      existingIds.add(entry.id);
+      return true;
+    });
+    if (extraCustoms.length > 0) {
+      next.folder =
+        next.folder.length > 0
+          ? [...next.folder, ...extraCustoms]
+          : [...defaultContextMenu("folder"), blank("separator", "sep-background-custom"), ...extraCustoms];
       changed = true;
     }
   }

@@ -1,4 +1,5 @@
 mod app_settings;
+mod programs;
 mod com;
 mod deep_search;
 mod folder_rules;
@@ -579,6 +580,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            programs::installed_programs,
             app_settings,
             save_app_settings,
             preview_app_settings,

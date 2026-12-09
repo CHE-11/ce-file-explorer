@@ -1,11 +1,10 @@
-import { open } from "@tauri-apps/plugin-dialog";
-import { ArrowDown, ArrowUp, Eye, EyeOff, FolderOpen, GripVertical, MousePointerClick, Trash2, TriangleAlert } from "lucide-react";
+import { ProgramIcon, ProgramPicker } from "./ProgramPicker";
+import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, MousePointerClick, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import type { ContextMenuEntry } from "../../../../../types/app";
 import { builtinCommand, entryIcon, entryIncomplete, expandScript, kindLabel, rowTitle } from "../../../lib/context-menu";
 import { cn } from "../../../lib/cn";
 import type { MenuDragPayload, MenuDragState } from "../../../lib/menu-editor-drag";
-import { Button } from "../../Button";
 
 type ContextMenuSelectedProps = {
   entries: ContextMenuEntry[];
@@ -154,7 +153,7 @@ export function ContextMenuSelected({ entries, selectedId, listRef, drag, onSele
                       !entry.enabled ? "bg-zinc-900 text-zinc-600" : custom ? "bg-violet-500/15 text-violet-300" : command?.danger ? "bg-red-500/10 text-red-400" : "bg-zinc-800 text-zinc-300",
                     )}
                   >
-                    <Icon id={`context-menu-editor-row-${index}-icon`} className="size-4" aria-hidden="true" />
+                    <>{entry.kind === "open" && entry.target ? <ProgramIcon path={entry.target} /> : <Icon id={`context-menu-editor-row-${index}-icon`} className="size-4" aria-hidden="true" />}</>
                   </span>
                   <span id={`context-menu-editor-row-${index}-text`} className={cn("flex min-w-0 flex-1 flex-col leading-tight", !entry.enabled && "opacity-50")}>
                     <span id={`context-menu-editor-row-${index}-title-line`} className="flex min-w-0 items-center gap-2">
@@ -362,41 +361,26 @@ function CustomFields({ index, entry, onChange }: { index: number; entry: Contex
         </label>
         <div id={`${prefix}-target-wrap`} className="flex min-w-0 flex-col gap-1.5">
           <div id={`${prefix}-target-row`} className="flex min-w-0 items-start gap-2">
-            <textarea
-              id={`${prefix}-target`}
-              ref={target}
-              value={entry.target}
-              rows={openIn ? 1 : 3}
-              spellCheck={false}
-              placeholder={openIn ? "C:\\Program Files\\App\\app.exe" : "notepad {path}"}
-              onChange={(event) => onChange({ target: event.target.value })}
-              className={cn(
-                "min-w-0 flex-1 resize-y rounded-md border bg-zinc-950 px-2 py-1.5 font-mono text-xs text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-sky-500",
-                entry.target.trim() ? "border-zinc-700" : "border-amber-300/50",
-              )}
-            />
             {openIn ? (
-              <Button
-                id={`${prefix}-browse`}
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  void open({
-                    multiple: false,
-                    title: "Choose a program",
-                    filters: [{ name: "Programs", extensions: ["exe", "bat", "cmd"] }],
-                  }).then((picked) => {
-                    const path = typeof picked === "string" ? picked : null;
-                    if (path) {
-                      onChange({ target: path, label: entry.label.trim() && entry.label !== "Open in" ? entry.label : `Open in ${programName(path)}` });
-                    }
-                  });
-                }}
-              >
-                <FolderOpen id={`${prefix}-browse-icon`} className="size-3.5" aria-hidden="true" />
-                Browse…
-              </Button>
-            ) : null}
+              <ProgramPicker id={`${prefix}-target`} value={entry.target} onChange={(program) => onChange({
+                target: program.path,
+                label: entry.label.trim() && entry.label !== "Open in" ? entry.label : `Open in ${program.name}`,
+              })} />
+            ) : (
+              <textarea
+                id={`${prefix}-target`}
+                ref={target}
+                value={entry.target}
+                rows={3}
+                spellCheck={false}
+                placeholder="notepad {path}"
+                onChange={(event) => onChange({ target: event.target.value })}
+                className={cn(
+                  "min-w-0 flex-1 resize-y rounded-md border bg-zinc-950 px-2 py-1.5 font-mono text-xs text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-sky-500",
+                  entry.target.trim() ? "border-zinc-700" : "border-amber-300/50",
+                )}
+              />
+            )}
           </div>
           {openIn ? (
             <p id={`${prefix}-open-hint`} className="text-[11px] leading-4 text-zinc-500">
@@ -432,10 +416,4 @@ function CustomFields({ index, entry, onChange }: { index: number; entry: Contex
       </div>
     </div>
   );
-}
-
-function programName(path: string) {
-  const file = path.split(/[\\/]/).pop() ?? path;
-  const base = file.replace(/\.(exe|bat|cmd)$/i, "");
-  return base.charAt(0).toUpperCase() + base.slice(1);
 }

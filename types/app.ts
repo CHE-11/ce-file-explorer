@@ -47,8 +47,8 @@ export type ContextMenuEntry = {
   enabled: boolean;
 };
 
-/** What was right-clicked: one file, one folder, several items, the folder background, or a sidebar drive or alias. */
-export type ContextMenuMode = "file" | "folder" | "multiple" | "background" | "sidebar";
+/** What was right-clicked: one file, one folder (or empty space in an open folder), several items, or a sidebar drive or alias. */
+export type ContextMenuMode = "file" | "folder" | "multiple" | "sidebar";
 
 /** One right-click menu per mode. An empty list keeps that built-in menu. */
 export type ContextMenus = Record<ContextMenuMode, ContextMenuEntry[]>;
