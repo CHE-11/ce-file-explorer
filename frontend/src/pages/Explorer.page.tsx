@@ -1,3 +1,4 @@
+import { publishFontWeights } from "../lib/font-weight";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -154,6 +155,7 @@ function applySharedAppearance(settings: AppSettings) {
   publishExplorerZoom(settings.explorerZoom);
   publishExplorerRowHeight(settings.explorerRowHeight);
   publishFontFamily(settings.fontFamily);
+  publishFontWeights(settings);
   publishSidebarZoom(settings.sidebarZoom);
   publishSidebarDensity(settings.sidebarDensity);
   publishGroupSpacing(settings.sidebarGroupSpacing);

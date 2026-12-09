@@ -25,6 +25,9 @@ export function saveAppSettings(input: {
   explorerZoom: number;
   explorerRowHeight: number;
   fontFamily: string;
+  fontWeight: number;
+  explorerFontWeight: number;
+  sidebarFontWeight: number;
   sidebarZoom: number;
   sidebarDensity: string;
   sidebarGroupSpacing: number;

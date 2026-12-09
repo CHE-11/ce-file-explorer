@@ -118,6 +118,9 @@ export type AppSettings = {
   /** Height of each file row, in pixels. An older file omits this and rows stay 24 px. */
   explorerRowHeight: number;
   fontFamily: string;
+  fontWeight: number;
+  explorerFontWeight: number;
+  sidebarFontWeight: number;
   sidebarZoom: number;
   sidebarDensity: string;
   /** Vertical space between sidebar groups, in pixels. */

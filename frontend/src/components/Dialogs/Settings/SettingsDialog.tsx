@@ -1,3 +1,4 @@
+import { normalizeFontWeight, publishFontWeights, readFontWeights, type FontWeights } from "../../../lib/font-weight";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -43,6 +44,7 @@ type SettingsSnapshot = {
   explorerZoom: number;
   explorerRowHeight: number;
   fontFamily: FontFamilyId;
+  fontWeights: FontWeights;
   sidebarZoom: number;
   sidebarDensity: number;
   sidebarGroupSpacing: number;
@@ -66,6 +68,7 @@ function sameAppearance(left: SettingsSnapshot, right: SettingsSnapshot) {
     left.explorerZoom === right.explorerZoom &&
     left.explorerRowHeight === right.explorerRowHeight &&
     left.fontFamily === right.fontFamily &&
+    JSON.stringify(left.fontWeights) === JSON.stringify(right.fontWeights) &&
     left.sidebarZoom === right.sidebarZoom &&
     left.sidebarDensity === right.sidebarDensity &&
     left.sidebarGroupSpacing === right.sidebarGroupSpacing &&
@@ -91,6 +94,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
   const [explorerDensity, setExplorerDensity] = useState(readExplorerDensity);
   const [explorerZoom, setExplorerZoom] = useState(readExplorerZoom);
   const [explorerRowHeight, setExplorerRowHeight] = useState(readExplorerRowHeight);
+  const [fontWeights, setFontWeights] = useState(readFontWeights);
   const [fontFamily, setFontFamily] = useState<FontFamilyId>(readFontFamily);
   const [sidebarZoom, setSidebarZoom] = useState(readSidebarZoom);
   const [sidebarDensity, setSidebarDensity] = useState(readSidebarDensity);
@@ -111,6 +115,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     explorerZoom: readExplorerZoom(),
     explorerRowHeight: readExplorerRowHeight(),
     fontFamily: readFontFamily(),
+    fontWeights: readFontWeights(),
     sidebarZoom: readSidebarZoom(),
     sidebarDensity: readSidebarDensity(),
     sidebarGroupSpacing: readGroupSpacing(),
@@ -136,6 +141,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
       explorerZoom: readExplorerZoom(),
       explorerRowHeight: readExplorerRowHeight(),
       fontFamily: readFontFamily(),
+    fontWeights: readFontWeights(),
       sidebarZoom: readSidebarZoom(),
       sidebarDensity: readSidebarDensity(),
       sidebarGroupSpacing: readGroupSpacing(),
@@ -159,6 +165,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               explorerZoom: clampZoom(settings.explorerZoom),
               explorerRowHeight: normalizeExplorerRowHeight(settings.explorerRowHeight),
               fontFamily: normalizeFontFamily(settings.fontFamily),
+              fontWeights: { fontWeight: normalizeFontWeight(settings.fontWeight), explorerFontWeight: normalizeFontWeight(settings.explorerFontWeight), sidebarFontWeight: normalizeFontWeight(settings.sidebarFontWeight) },
               sidebarZoom: clampZoom(settings.sidebarZoom),
               sidebarDensity: normalizeDensity(settings.sidebarDensity),
               sidebarGroupSpacing: normalizeGroupSpacing(settings.sidebarGroupSpacing),
@@ -174,6 +181,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               explorerZoom: readExplorerZoom(),
               explorerRowHeight: readExplorerRowHeight(),
               fontFamily: readFontFamily(),
+    fontWeights: readFontWeights(),
               sidebarZoom: readSidebarZoom(),
               sidebarDensity: readSidebarDensity(),
               sidebarGroupSpacing: readGroupSpacing(),
@@ -193,6 +201,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
         setExplorerZoom(snapshot.explorerZoom);
         setExplorerRowHeight(snapshot.explorerRowHeight);
         setFontFamily(snapshot.fontFamily);
+        setFontWeights(snapshot.fontWeights);
         setSidebarZoom(snapshot.sidebarZoom);
         setSidebarDensity(snapshot.sidebarDensity);
         setSidebarGroupSpacing(snapshot.sidebarGroupSpacing);
@@ -206,6 +215,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
           publishExplorerZoom(snapshot.explorerZoom);
           publishExplorerRowHeight(snapshot.explorerRowHeight);
           publishFontFamily(snapshot.fontFamily);
+          publishFontWeights(snapshot.fontWeights);
           publishSidebarZoom(snapshot.sidebarZoom);
           publishSidebarDensity(snapshot.sidebarDensity);
           publishGroupSpacing(snapshot.sidebarGroupSpacing);
@@ -242,6 +252,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
     publishExplorerZoom(opened.current.explorerZoom);
     publishExplorerRowHeight(opened.current.explorerRowHeight);
     publishFontFamily(opened.current.fontFamily);
+    publishFontWeights(opened.current.fontWeights);
     publishSidebarZoom(opened.current.sidebarZoom);
     publishSidebarDensity(opened.current.sidebarDensity);
     publishGroupSpacing(opened.current.sidebarGroupSpacing);
@@ -299,7 +310,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
   };
 
   const current: SettingsSnapshot | null = explorer
-    ? { folder, zoom, density, explorerDensity, explorerZoom, explorerRowHeight, fontFamily, sidebarZoom, sidebarDensity, sidebarGroupSpacing, theme, colorMode, explorer }
+    ? { folder, zoom, density, explorerDensity, explorerZoom, explorerRowHeight, fontFamily, fontWeights, sidebarZoom, sidebarDensity, sidebarGroupSpacing, theme, colorMode, explorer }
     : null;
   const appearanceDirty = loaded !== null && current !== null && !sameAppearance(loaded, current);
   const explorerDirty = loaded !== null && explorer !== null && !sameExplorer(loaded.explorer, explorer);
@@ -316,6 +327,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
         explorerZoom,
         explorerRowHeight,
         fontFamily,
+        ...fontWeights,
         sidebarZoom,
         sidebarDensity: String(sidebarDensity),
         sidebarGroupSpacing,
@@ -332,6 +344,7 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
       publishExplorerZoom(saved.explorerZoom);
       publishExplorerRowHeight(saved.explorerRowHeight);
       publishFontFamily(saved.fontFamily);
+      publishFontWeights(saved);
       publishSidebarZoom(saved.sidebarZoom);
       publishSidebarDensity(saved.sidebarDensity);
       publishGroupSpacing(saved.sidebarGroupSpacing);
@@ -435,6 +448,8 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
               explorerZoom={explorerZoom}
               explorerRowHeight={explorerRowHeight}
               fontFamily={fontFamily}
+              fontWeights={fontWeights}
+              onFontWeightChange={(key, value) => setFontWeights(publishFontWeights({ ...fontWeights, [key]: value }))}
               sidebarZoom={sidebarZoom}
               sidebarDensity={sidebarDensity}
               sidebarGroupSpacing={sidebarGroupSpacing}

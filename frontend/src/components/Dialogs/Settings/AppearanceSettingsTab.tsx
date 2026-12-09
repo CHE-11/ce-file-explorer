@@ -1,3 +1,4 @@
+import type { FontWeights } from "../../../lib/font-weight";
 import type { ReactNode } from "react";
 import { Button } from "../../Button";
 import { useExplorer } from "../../../lib/explorer-store";
@@ -29,6 +30,8 @@ type AppearanceSettingsTabProps = {
   explorerZoom: number;
   explorerRowHeight: number;
   fontFamily: FontFamilyId;
+  fontWeights: FontWeights;
+  onFontWeightChange: (key: keyof FontWeights, value: number) => void;
   sidebarZoom: number;
   sidebarDensity: number;
   sidebarGroupSpacing: number;
@@ -59,6 +62,8 @@ export function AppearanceSettingsTab({
   explorerZoom,
   explorerRowHeight,
   fontFamily,
+  fontWeights,
+  onFontWeightChange,
   sidebarZoom,
   sidebarDensity,
   sidebarGroupSpacing,
@@ -154,6 +159,7 @@ export function AppearanceSettingsTab({
       </SettingsSection>
 
       <SettingsSection id="appearance-settings-layout" title="App layout" hint="Text size and spacing for the toolbar, dialogs, and the rest of the window. The file list has its own text size and spacing.">
+        <FontWeightControl id="layout" value={fontWeights.fontWeight} busy={busy} onChange={(value) => onFontWeightChange("fontWeight", value)} />
         <label id="appearance-settings-zoom-label" htmlFor="appearance-settings-zoom" className="mb-1 block text-xs font-medium text-zinc-400">
           Text size
         </label>
@@ -235,6 +241,7 @@ export function AppearanceSettingsTab({
       </SettingsSection>
 
       <SettingsSection id="appearance-settings-explorer" title="Explorer layout" hint="Text size and spacing for the file list and thumbnail view. Row height sets how tall each file row is.">
+        <FontWeightControl id="explorer" value={fontWeights.explorerFontWeight} busy={busy} onChange={(value) => onFontWeightChange("explorerFontWeight", value)} />
         <label
           id="appearance-settings-explorer-zoom-label"
           htmlFor="appearance-settings-explorer-zoom"
@@ -351,6 +358,7 @@ export function AppearanceSettingsTab({
       </SettingsSection>
 
       <SettingsSection id="appearance-settings-sidebar" title="Sidebar" hint="Text size and spacing for the navigation sidebar only.">
+        <FontWeightControl id="sidebar" value={fontWeights.sidebarFontWeight} busy={busy} onChange={(value) => onFontWeightChange("sidebarFontWeight", value)} />
         <label
           id="appearance-settings-sidebar-zoom-label"
           htmlFor="appearance-settings-sidebar-zoom"
@@ -569,4 +577,14 @@ export function SettingsSection({ id, title, hint, children }: { id: string; tit
       {children}
     </section>
   );
+}
+
+function FontWeightControl({ id, value, busy, onChange }: { id: string; value: number; busy: boolean; onChange: (value: number) => void }) {
+  const inputId = `appearance-settings-${id}-font-weight`;
+  return <div className="mb-4">
+    <label htmlFor={inputId} className="mb-1 block text-xs font-medium text-zinc-400">Font weight</label>
+    <select id={inputId} value={value} disabled={busy} onChange={(event) => onChange(Number(event.target.value))} className="h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-sm text-zinc-100 disabled:opacity-50">
+      {[100, 200, 300, 400, 500, 600, 700, 800, 900].map((weight) => <option key={weight} value={weight}>{weight} {({400: "Regular", 500: "Medium", 600: "Semibold", 700: "Bold"} as Record<number, string>)[weight] ?? ""}</option>)}
+    </select>
+  </div>;
 }

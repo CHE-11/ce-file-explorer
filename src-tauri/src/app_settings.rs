@@ -677,6 +677,9 @@ pub struct AppSettings {
     pub explorer_zoom: u32,
     pub explorer_row_height: u32,
     pub font_family: String,
+    pub font_weight: u32,
+    pub explorer_font_weight: u32,
+    pub sidebar_font_weight: u32,
     pub sidebar_zoom: u32,
     pub sidebar_density: String,
     pub sidebar_group_spacing: u32,
@@ -714,6 +717,9 @@ struct PortableFile {
     #[serde(default = "default_explorer_row_height")]
     explorer_row_height: u32,
     font_family: String,
+    font_weight: u32,
+    explorer_font_weight: u32,
+    sidebar_font_weight: u32,
     #[serde(default = "default_group_spacing")]
     sidebar_group_spacing: u32,
     sidebar_zoom: u32,
@@ -736,6 +742,9 @@ impl Default for PortableFile {
             explorer_zoom: DEFAULT_ZOOM,
             explorer_row_height: DEFAULT_EXPLORER_ROW_HEIGHT,
             font_family: DEFAULT_FONT_FAMILY.to_string(),
+            font_weight: 400,
+            explorer_font_weight: 400,
+            sidebar_font_weight: 400,
             sidebar_group_spacing: DEFAULT_GROUP_SPACING,
             sidebar_zoom: DEFAULT_ZOOM,
             sidebar_density: DEFAULT_DENSITY.to_string(),
@@ -789,6 +798,9 @@ pub struct Appearance {
     pub explorer_zoom: u32,
     pub explorer_row_height: u32,
     pub font_family: String,
+    pub font_weight: u32,
+    pub explorer_font_weight: u32,
+    pub sidebar_font_weight: u32,
     pub sidebar_zoom: u32,
     pub sidebar_density: String,
     pub sidebar_group_spacing: u32,
@@ -804,6 +816,9 @@ impl Appearance {
         file.explorer_zoom = self.explorer_zoom;
         file.explorer_row_height = self.explorer_row_height;
         file.font_family = self.font_family;
+        file.font_weight = self.font_weight;
+        file.explorer_font_weight = self.explorer_font_weight;
+        file.sidebar_font_weight = self.sidebar_font_weight;
         file.sidebar_zoom = self.sidebar_zoom;
         file.sidebar_density = self.sidebar_density;
         file.sidebar_group_spacing = self.sidebar_group_spacing;
@@ -1056,6 +1071,9 @@ fn view_of(loaded: &Loaded) -> AppSettings {
         explorer_zoom: file.explorer_zoom,
         explorer_row_height: file.explorer_row_height,
         font_family: file.font_family.clone(),
+        font_weight: file.font_weight,
+        explorer_font_weight: file.explorer_font_weight,
+        sidebar_font_weight: file.sidebar_font_weight,
         sidebar_zoom: file.sidebar_zoom,
         sidebar_density: file.sidebar_density.clone(),
         sidebar_group_spacing: file.sidebar_group_spacing,
@@ -1080,6 +1098,9 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .unwrap_or(DEFAULT_EXPLORER_ROW_HEIGHT),
         font_family: json_string(section("fontFamily"))
             .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_string()),
+        font_weight: json_u32(section("fontWeight")).unwrap_or(400),
+        explorer_font_weight: json_u32(section("explorerFontWeight")).unwrap_or(400),
+        sidebar_font_weight: json_u32(section("sidebarFontWeight")).unwrap_or(400),
         sidebar_zoom: json_u32(section("sidebarZoom")).unwrap_or(DEFAULT_ZOOM),
         sidebar_density: json_string(section("sidebarDensity"))
             .unwrap_or_else(|| DEFAULT_DENSITY.to_string()),
@@ -1113,6 +1134,9 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("explorerZoom", json!(file.explorer_zoom));
     store.set("explorerRowHeight", json!(file.explorer_row_height));
     store.set("fontFamily", json!(file.font_family));
+    store.set("fontWeight", json!(file.font_weight));
+    store.set("explorerFontWeight", json!(file.explorer_font_weight));
+    store.set("sidebarFontWeight", json!(file.sidebar_font_weight));
     store.set("sidebarZoom", json!(file.sidebar_zoom));
     store.set("sidebarDensity", json!(file.sidebar_density));
     store.set("sidebarGroupSpacing", json!(file.sidebar_group_spacing));
@@ -1275,6 +1299,9 @@ impl PortableFile {
         self.explorer_zoom = clamp_zoom(self.explorer_zoom);
         self.explorer_row_height = clamp_explorer_row_height(self.explorer_row_height);
         self.font_family = normalize_font_family(&self.font_family);
+        self.font_weight = ((self.font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
+        self.explorer_font_weight = ((self.explorer_font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
+        self.sidebar_font_weight = ((self.sidebar_font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
         self.sidebar_zoom = clamp_zoom(self.sidebar_zoom);
         self.sidebar_density = normalize_density(&self.sidebar_density);
         self.sidebar_group_spacing = clamp_group_spacing(self.sidebar_group_spacing);

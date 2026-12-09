@@ -1,3 +1,4 @@
+import { applyFontWeights, readFontWeights } from "./lib/font-weight";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAppearance, readAppearance } from "./lib/appearance";
@@ -22,6 +23,7 @@ applyGroupSpacing(readGroupSpacing());
 applyZoom(readZoom());
 applyExplorerZoom(readExplorerZoom());
 applySidebarZoom(readSidebarZoom());
+applyFontWeights(readFontWeights());
 applyFontFamily(readFontFamily());
 installNoInputSuggestions();
 window.addEventListener("contextmenu", (event) => {

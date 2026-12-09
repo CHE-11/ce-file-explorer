@@ -450,17 +450,20 @@ body,
 body {
   overflow: hidden;
   font-family: var(--app-font-family);
+  font-weight: var(--app-font-weight, 400);
   background: var(--app-zinc-950);
   color: var(--app-zinc-100);
 }
 
 .folder-view {
+  font-weight: var(--explorer-font-weight, 400);
   zoom: calc(var(--explorer-font-scale, 1) / var(--font-scale, 1));
   --density: var(--explorer-density, 1);
   --spacing: calc(0.25rem / var(--explorer-font-scale, 1) * var(--density));
 }
 
 #app-sidebar {
+  font-weight: var(--sidebar-font-weight, 400);
   zoom: calc(var(--sidebar-font-scale, 1) / var(--font-scale, 1));
   --density: var(--sidebar-density, 1);
   --spacing: calc(0.25rem / var(--sidebar-font-scale, 1) * var(--density));
