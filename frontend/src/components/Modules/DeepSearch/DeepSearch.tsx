@@ -1,5 +1,5 @@
-import { Ban, File, Folder, FolderSearch, Loader2, Square } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Ban, File, Folder, FolderSearch, Loader2, Square, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { DeepSearchDone, DeepSearchHit, DeepSearchSettings } from "../../../../../types/deep-search";
 import type { DriveInfo, RuleProblem } from "../../../../../types/storage";
 import { revealPath } from "../../../lib/app-client";
@@ -14,8 +14,10 @@ import {
   onDeepSearchDone,
   onDeepSearchProgress,
 } from "../../../lib/deep-search-client";
+import { deletePaths } from "../../../lib/fs-client";
 import { messageOf } from "../../../lib/message";
 import { storageDrives } from "../../../lib/storage-client";
+import { useConfirm } from "../../../lib/use-confirm";
 import { Button } from "../../Button";
 import { IgnorePanel, countIgnoreLines } from "./IgnorePanel";
 import { canSearch, folderParts, gitPath, ignoreInSearch, parseSearch, searchWords, splitHighlights } from "./query";
@@ -77,6 +79,12 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
   const buffer = useRef(new Map<number, Live>());
   const starting = useRef(false);
   const savedIgnore = useRef<DeepSearchSettings | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [deleting, setDeleting] = useState(false);
+  const [deleteNote, setDeleteNote] = useState<string | null>(null);
+  const anchor = useRef<number | null>(null);
+  const { armed, confirm } = useConfirm();
+  const selectedPaths = useMemo(() => uniquePaths(hits, selected), [hits, selected]);
 
   const chips = useMemo(() => parseSearch(query), [query]);
   const words = useMemo(() => searchWords(chips), [chips]);
@@ -246,6 +254,9 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
     setBlocked(0);
     setCurrent("");
     setNotice(null);
+    setSelected(new Set());
+    setDeleteNote(null);
+    anchor.current = null;
     try {
       const started = await deepSearchStart(text, drive, { fileName, folderName, filePath, fileText }, ignore);
       active.current = started.id;
@@ -299,7 +310,100 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
     }
   }
 
+  function select(index: number, event: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) {
+    const additive = event.ctrlKey || event.metaKey;
+    if (event.shiftKey && anchor.current !== null) {
+      const from = Math.min(anchor.current, index);
+      const to = Math.max(anchor.current, index);
+      setSelected((previous) => {
+        const next = additive ? new Set(previous) : new Set<number>();
+        for (let each = from; each <= to; each += 1) {
+          next.add(each);
+        }
+        return next;
+      });
+      return;
+    }
+    anchor.current = index;
+    if (additive) {
+      setSelected((previous) => {
+        const next = new Set(previous);
+        if (next.has(index)) {
+          next.delete(index);
+        } else {
+          next.add(index);
+        }
+        return next;
+      });
+      return;
+    }
+    setSelected(new Set([index]));
+  }
+
+  function selectAll() {
+    setSelected(new Set(hits.map((_, index) => index)));
+    anchor.current = hits.length > 0 ? 0 : null;
+  }
+
+  function clearSelection() {
+    setSelected(new Set());
+    anchor.current = null;
+  }
+
+  async function removeSelected(permanent: boolean) {
+    const paths = selectedPaths;
+    if (paths.length === 0 || deleting) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteNote(null);
+    try {
+      const result = await deletePaths(paths, permanent);
+      const failed = new Set(result.failed.map((each) => each.path.toLowerCase()));
+      const gone = paths.filter((path) => !failed.has(path.toLowerCase()));
+      const keep = (hit: DeepSearchHit) => !gone.some((path) => samePathOrInside(hit.path, path));
+      const slot = buffer.current.get(active.current);
+      if (slot) {
+        slot.hits = slot.hits.filter(keep);
+      }
+      setHits((previous) => previous.filter(keep));
+      clearSelection();
+      const verb = result.recycled ? "Moved to the Recycle Bin" : "Deleted";
+      const failedNote = result.failedCount > 0 ? ` · ${result.failedCount.toLocaleString()} could not be deleted` : "";
+      setDeleteNote(`${verb}: ${result.removed.toLocaleString()} ${result.removed === 1 ? "item" : "items"}${failedNote}`);
+      if (result.failed.length > 0) {
+        setNotice(result.failed.map((each) => `${each.path}: ${each.reason}`).join("\n"));
+      }
+    } catch (caught) {
+      setNotice(messageOf(caught));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function requestDelete(permanent: boolean) {
+    if (selectedPaths.length === 0) {
+      return;
+    }
+    if (permanent) {
+      confirm("permanent", () => void removeSelected(true));
+      return;
+    }
+    void removeSelected(false);
+  }
+
+  function onResultsKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Delete") {
+      event.preventDefault();
+      requestDelete(event.shiftKey);
+    } else if (event.key.toLowerCase() === "a" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      selectAll();
+    }
+  }
+
   const status = statusLine(running, done, scanned, matched, blocked);
+  const permanentArmed = armed === "permanent";
 
   return (
     <section id="deep-search" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -409,7 +513,7 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
       <div id="deep-search-body" className="flex min-h-0 flex-1">
         <div id="deep-search-main" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {notice ? (
-            <p id="deep-search-notice" className="border-b border-red-900 bg-red-950/40 px-4 py-2 text-sm text-red-300">
+            <p id="deep-search-notice" className="border-b border-red-900 bg-red-950/40 px-4 py-2 text-sm whitespace-pre-line text-red-300">
               {notice}
             </p>
           ) : null}
@@ -425,7 +529,62 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
               ) : null}
             </div>
           ) : null}
-          <div id="deep-search-results" role="list" className="min-h-0 flex-1 overflow-auto">
+          {hits.length > 0 ? (
+            <div id="deep-search-selection-bar" className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-4 py-1.5">
+              <span id="deep-search-selection-count" className="text-xs text-zinc-400 tabular-nums">
+                {selectedPaths.length > 0
+                  ? `${selectedPaths.length.toLocaleString()} selected`
+                  : "Click to select · Ctrl+click to add · Shift+click for a range · Delete to recycle"}
+              </span>
+              {deleteNote ? (
+                <span id="deep-search-delete-note" className="text-xs text-emerald-300">
+                  {deleteNote}
+                </span>
+              ) : null}
+              <div id="deep-search-selection-actions" className="ml-auto flex items-center gap-1">
+                <Button id="deep-search-select-all" size="xs" variant="ghost" onClick={selectAll}>
+                  Select all
+                </Button>
+                <Button id="deep-search-select-none" size="xs" variant="ghost" disabled={selected.size === 0} onClick={clearSelection}>
+                  Clear
+                </Button>
+                <Button
+                  id="deep-search-delete"
+                  size="xs"
+                  variant="destructive"
+                  disabled={selectedPaths.length === 0 || deleting}
+                  title="Move the selected items to the Recycle Bin (Delete)"
+                  onClick={() => requestDelete(false)}
+                >
+                  {deleting ? (
+                    <Loader2 id="deep-search-delete-spinner" className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 id="deep-search-delete-icon" className="size-3.5" aria-hidden="true" />
+                  )}
+                  Delete
+                </Button>
+                <Button
+                  id="deep-search-delete-permanent"
+                  size="xs"
+                  variant="outline"
+                  disabled={selectedPaths.length === 0 || deleting}
+                  title="Delete the selected items without the Recycle Bin (Shift+Delete). Click twice to confirm."
+                  className={cn("text-red-300", permanentArmed && "ring-2 ring-red-400")}
+                  onClick={() => requestDelete(true)}
+                >
+                  {permanentArmed ? "Click again to delete forever" : "Delete permanently"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <div
+            id="deep-search-results"
+            role="listbox"
+            aria-multiselectable="true"
+            tabIndex={0}
+            onKeyDown={onResultsKey}
+            className="min-h-0 flex-1 select-none overflow-auto outline-none"
+          >
             {hits.length === 0 && !running && done ? (
               <p id="deep-search-empty" className="px-4 py-6 text-sm text-zinc-500">
                 Nothing matched. Try a shorter word, or drop a folder or file limit.
@@ -445,6 +604,8 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
                 index={index}
                 words={words}
                 folders={folders}
+                selected={selected.has(index)}
+                onSelect={(event) => select(index, event)}
                 onReveal={() => void reveal(hit.path)}
                 onOpenFolder={() => {
                   const folder = folderOf(hit.path, hit.directory);
@@ -487,6 +648,8 @@ function ResultRow({
   index,
   words,
   folders,
+  selected,
+  onSelect,
   onReveal,
   onOpenFolder,
   onOpen,
@@ -495,6 +658,8 @@ function ResultRow({
   index: number;
   words: string[];
   folders: string[];
+  selected: boolean;
+  onSelect: (event: MouseEvent) => void;
   onReveal: () => void;
   onOpenFolder: () => void;
   onOpen: () => void;
@@ -503,20 +668,45 @@ function ResultRow({
   const kind =
     hit.directory ? "folder" : hit.matchKind === "content" ? "text" : hit.matchKind === "name" ? "name" : hit.matchKind === "path" && words.length > 0 ? "path" : "file";
   return (
-    <div id={id} role="listitem" className="flex items-start gap-2 border-b border-zinc-900 px-4 py-2 hover:bg-zinc-900/70">
+    <div
+      id={id}
+      role="option"
+      aria-selected={selected}
+      onMouseDown={(event) => {
+        if (event.shiftKey) {
+          event.preventDefault();
+        }
+      }}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest(`#${id}-folder, #${id}-open`)) {
+          return;
+        }
+        onSelect(event);
+      }}
+      onDoubleClick={(event) => {
+        if ((event.target as HTMLElement).closest(`#${id}-folder, #${id}-open`)) {
+          return;
+        }
+        onReveal();
+      }}
+      className={cn(
+        "flex cursor-default items-start gap-2 border-b border-zinc-900 px-4 py-2",
+        selected ? "bg-sky-900/40 hover:bg-sky-900/50" : "hover:bg-zinc-900/70",
+      )}
+    >
       {hit.directory ? (
         <Folder id={`${id}-icon`} className="mt-0.5 size-4 shrink-0 text-amber-300" aria-hidden="true" />
       ) : (
         <File id={`${id}-icon`} className="mt-0.5 size-4 shrink-0 text-emerald-400" aria-hidden="true" />
       )}
-      <button id={`${id}-reveal`} type="button" onClick={onReveal} title={hit.path} className="min-w-0 flex-1 text-left">
+      <div id={`${id}-reveal`} title={`${hit.path}\nDouble-click to show it in the explorer`} className="min-w-0 flex-1 text-left">
         <GitPath id={`${id}-path`} path={hit.path} folders={folders} words={words} directory={hit.directory} line={hit.line} />
         {hit.excerpt ? (
           <p id={`${id}-excerpt`} className="mt-0.5 truncate font-mono text-xs text-zinc-400">
             <Highlighted id={`${id}-excerpt-text`} text={hit.excerpt} words={words} />
           </p>
         ) : null}
-      </button>
+      </div>
       <span id={`${id}-kind`} className="mt-0.5 shrink-0 text-[10px] uppercase tracking-wide text-zinc-500">
         {kind}
       </span>
@@ -606,6 +796,26 @@ function Highlighted({ id, text, words }: { id: string; text: string; words: str
       )}
     </>
   );
+}
+
+/** Text hits can list one file several times, and a selected folder already covers anything inside it. */
+function uniquePaths(hits: DeepSearchHit[], selected: Set<number>) {
+  const picked: string[] = [];
+  const seen = new Set<string>();
+  for (const index of [...selected].sort((a, b) => a - b)) {
+    const hit = hits[index];
+    if (hit && !seen.has(hit.path.toLowerCase())) {
+      seen.add(hit.path.toLowerCase());
+      picked.push(hit.path);
+    }
+  }
+  return picked.filter((path) => !picked.some((other) => other !== path && samePathOrInside(path, other)));
+}
+
+function samePathOrInside(path: string, folder: string) {
+  const a = path.toLowerCase().replace(/[\\/]+$/, "");
+  const b = folder.toLowerCase().replace(/[\\/]+$/, "");
+  return a === b || a.startsWith(`${b}\\`) || a.startsWith(`${b}/`);
 }
 
 function folderOf(path: string, directory: boolean) {

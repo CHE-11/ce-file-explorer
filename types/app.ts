@@ -105,6 +105,18 @@ export type LaunchRequest = {
   select: string | null;
 };
 
+/** What a Deep Search window is opened with. `opener` is the label of the explorer window that opened it. */
+export type DeepSearchWindowSeed = {
+  query: string;
+  opener: string;
+};
+
+/** Sent from a Deep Search window to an explorer window to show a result there. */
+export type DeepSearchNavigate = {
+  folder: string;
+  select: string | null;
+};
+
 export type AppSettings = {
   settingsFolder: string;
   settingsFile: string;

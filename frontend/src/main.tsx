@@ -6,6 +6,8 @@ import { applyDensity, applyExplorerDensity, applyExplorerRowHeight, applyGroupS
 import { installDevConsole } from "./lib/dev-feedback";
 import { applyFontFamily, readFontFamily } from "./lib/font-family";
 import { applyExplorerZoom, applySidebarZoom, applyZoom, readExplorerZoom, readSidebarZoom, readZoom } from "./lib/zoom";
+import { isDeepSearchWindow } from "./lib/app-client";
+import { DeepSearchPage } from "./pages/DeepSearch.page";
 import { ExplorerPage } from "./pages/Explorer.page";
 import "./index.css";
 
@@ -38,9 +40,7 @@ if (!root) {
 }
 
 createRoot(root).render(
-  <StrictMode>
-    <ExplorerPage />
-  </StrictMode>,
+  <StrictMode>{isDeepSearchWindow() ? <DeepSearchPage /> : <ExplorerPage />}</StrictMode>,
 );
 
 const SUGGESTION_SKIP = new Set(["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]);

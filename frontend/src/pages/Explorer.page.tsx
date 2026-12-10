@@ -1,5 +1,5 @@
-import { publishFontWeights } from "../lib/font-weight";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { AppSettings, ExplorerSettings, LaunchRequest, PreviewPlacement } from "../../../types/app";
@@ -31,9 +31,8 @@ import { PreviewPanel } from "../components/Explorer/PreviewPanel";
 import { QuickLookModal } from "../components/Explorer/QuickLookModal";
 import { Splitter } from "../components/Explorer/Splitter";
 import { Toolbar } from "../components/Toolbar";
-import { appSettings, isMainWindow, loadExplorerSession, onDefaultExplorerOpen, pendingLaunchPaths, saveExplorerSession, saveExplorerSettings, themeCss, windowSession } from "../lib/app-client";
-import { publishAppearance, applyUserThemeCss } from "../lib/appearance";
-import { publishDensity, publishExplorerDensity, publishExplorerRowHeight, publishGroupSpacing, publishSidebarDensity } from "../lib/density";
+import { appSettings, isMainWindow, loadExplorerSession, onDeepSearchNavigate, onDefaultExplorerOpen, pendingLaunchPaths, saveExplorerSession, saveExplorerSettings, themeCss, windowSession } from "../lib/app-client";
+import { applyUserThemeCss } from "../lib/appearance";
 import { useDevFeedback } from "../lib/dev-feedback";
 import { alreadyIn, dropCopies, dropTargetAt, highlightTarget, isDragging } from "../lib/drag";
 import { useExplorerActions, type ExplorerActions } from "../lib/explorer-actions";
@@ -51,13 +50,12 @@ import {
   type ExplorerAction,
   type ExplorerState,
 } from "../lib/explorer-store";
-import { publishFontFamily } from "../lib/font-family";
 import { expandPath, knownFolders, onFoldersChanged, statPath, watchFolders } from "../lib/fs-client";
 import { messageOf } from "../lib/message";
 import { isArchiveVirtualPath, pathKey } from "../lib/paths";
 import { modifierKeys } from "../lib/shell-client";
+import { applySharedAppearance } from "../lib/shared-appearance";
 import { useAppUpdate } from "../lib/use-app-update";
-import { publishExplorerZoom, publishSidebarZoom, publishZoom } from "../lib/zoom";
 
 async function openedFolder(folder: string) {
   if (!folder.includes("%")) {
@@ -141,23 +139,6 @@ export function ExplorerPage() {
     );
   }
   return <ExplorerShell initial={boot.state} initialFolder={boot.settingsFolder} />;
-}
-
-function applySharedAppearance(settings: AppSettings) {
-  if (!settings.shared) {
-    return;
-  }
-  publishAppearance(settings.theme, settings.colorMode);
-  publishZoom(settings.fontZoom);
-  publishDensity(settings.density);
-  publishExplorerDensity(settings.explorerDensity);
-  publishExplorerZoom(settings.explorerZoom);
-  publishExplorerRowHeight(settings.explorerRowHeight);
-  publishFontFamily(settings.fontFamily);
-  publishFontWeights(settings);
-  publishSidebarZoom(settings.sidebarZoom);
-  publishSidebarDensity(settings.sidebarDensity);
-  publishGroupSpacing(settings.sidebarGroupSpacing);
 }
 
 function isTyping(target: EventTarget | null) {
@@ -650,6 +631,7 @@ function ExplorerEffects() {
   useGlobalShortcuts(stateRef, dispatch, actions);
   useMouseHistory(stateRef, dispatch);
   useExternalDrops(stateRef, actions, dispatch);
+  useDeepSearchWindowNavigate(stateRef, actions, dispatch);
 
   useEffect(() => {
     const timer = window.setTimeout(() => focusPane(stateRef.current.session.activePane), 50);
@@ -665,6 +647,38 @@ function ExplorerEffects() {
     hadDialog.current = open;
   }, [open]);
   return null;
+}
+
+/** A Deep Search window asks this window to show a result in the active pane. */
+function useDeepSearchWindowNavigate(stateRef: StateRef, actions: ExplorerActions, dispatch: (action: ExplorerAction) => void) {
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void onDeepSearchNavigate(({ folder, select }) => {
+      const state = stateRef.current;
+      if (state.deepSearchOpen) {
+        dispatch({ type: "deepSearch", open: false });
+      }
+      actions.openFolder(state.session.activePane, folder, select);
+      const appWindow = getCurrentWindow();
+      void appWindow
+        .unminimize()
+        .then(() => appWindow.setFocus())
+        .catch(() => undefined);
+    })
+      .then((unlisten) => {
+        if (cancelled) {
+          unlisten();
+        } else {
+          stop = unlisten;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [stateRef, actions, dispatch]);
 }
 
 /** Files dragged in from other apps land in the folder, favorite group, basket, or Recycle Bin under the cursor. */

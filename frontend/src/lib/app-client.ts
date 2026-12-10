@@ -1,8 +1,9 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { AppSettings, DefaultExplorerStatus, ExplorerSettings, LaunchRequest } from "../../../types/app";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { Window, getCurrentWindow } from "@tauri-apps/api/window";
+import type { AppSettings, DeepSearchNavigate, DeepSearchWindowSeed, DefaultExplorerStatus, ExplorerSettings, LaunchRequest } from "../../../types/app";
 import type { ExplorerSession } from "../../../types/explorer";
 
 export function appVersion() {
@@ -84,6 +85,40 @@ export function openExplorerWindow(session: ExplorerSession) {
 /** Tabs copied from the window that opened this one, or null for the main window. */
 export function windowSession() {
   return invoke<ExplorerSession | null>("window_session");
+}
+
+const DEEP_SEARCH_NAVIGATE = "deep-search-navigate";
+
+export function isDeepSearchWindow() {
+  return getCurrentWindow().label.startsWith("deep-search-");
+}
+
+/** Opens Deep Search in its own window, starting with `query` in the search box. */
+export function openDeepSearchWindow(query: string) {
+  return invoke<void>("open_deep_search_window", { query });
+}
+
+/** The query and opener a Deep Search window was opened with. */
+export function deepSearchWindowSeed() {
+  return invoke<DeepSearchWindowSeed | null>("window_session");
+}
+
+/**
+ * Asks an explorer window to show `folder` and brings it forward. Uses the
+ * opener if it is still open, then the main window. False when neither is.
+ */
+export async function showInExplorerWindow(opener: string, navigate: DeepSearchNavigate) {
+  const target = (await Window.getByLabel(opener)) ?? (await Window.getByLabel("main"));
+  if (!target) {
+    return false;
+  }
+  await emitTo(target.label, DEEP_SEARCH_NAVIGATE, navigate);
+  return true;
+}
+
+/** Fires in this window when a Deep Search window shows a result here. */
+export function onDeepSearchNavigate(handler: (navigate: DeepSearchNavigate) => void) {
+  return getCurrentWebviewWindow().listen<DeepSearchNavigate>(DEEP_SEARCH_NAVIGATE, (event) => handler(event.payload));
 }
 
 export function appExecutable() {

@@ -32,22 +32,23 @@ impl WindowSeeds {
         self.0.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    /// Reserves `explorer-N` and stores `session` for that window to read.
+    /// Reserves `{prefix}-N` and stores `session` for that window to read.
     fn reserve(
         &self,
         app: &tauri::AppHandle,
+        prefix: &str,
         session: serde_json::Value,
     ) -> Result<String, String> {
         let mut seeds = self.lock();
         for n in 2..100 {
-            let label = format!("explorer-{n}");
+            let label = format!("{prefix}-{n}");
             if app.get_webview_window(&label).is_some() || seeds.contains_key(&label) {
                 continue;
             }
             seeds.insert(label.clone(), session);
             return Ok(label);
         }
-        Err("Close an explorer window before opening another.".into())
+        Err("Close a window before opening another.".into())
     }
 
     fn session_for(&self, label: &str) -> Option<serde_json::Value> {
@@ -297,7 +298,9 @@ async fn open_explorer_window(
     window: tauri::WebviewWindow,
     session: serde_json::Value,
 ) -> Result<(), String> {
-    let label = app.state::<WindowSeeds>().reserve(&app, session)?;
+    let label = app
+        .state::<WindowSeeds>()
+        .reserve(&app, "explorer", session)?;
     let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::default())
         .title(window_title())
         .inner_size(1440.0, 900.0)
@@ -322,15 +325,61 @@ async fn open_explorer_window(
             }
         }
     }
+    show_created(&app, &label, builder)
+}
+
+/// Opens Deep Search in its own window. The seed carries the query and the
+/// window that opened it, so a result can be shown back in that explorer.
+#[tauri::command]
+async fn open_deep_search_window(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    query: String,
+) -> Result<(), String> {
+    let seed = serde_json::json!({ "query": query, "opener": window.label() });
+    let label = app
+        .state::<WindowSeeds>()
+        .reserve(&app, "deep-search", seed)?;
+    let title = if cfg!(debug_assertions) {
+        "Deep Search - ce-file-explorer (dev)"
+    } else {
+        "Deep Search - ce-file-explorer"
+    };
+    let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::default())
+        .title(title)
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(640.0, 420.0)
+        .decorations(false)
+        .focused(true)
+        .visible(true)
+        .devtools(cfg!(debug_assertions));
+    if let Some(data_directory) = shared_webview_data_dir() {
+        builder = builder.data_directory(data_directory);
+    }
+    if let (Ok(position), Ok(scale)) = (window.outer_position(), window.scale_factor()) {
+        let scale = if scale == 0.0 { 1.0 } else { scale };
+        builder = builder.position(
+            position.x as f64 / scale + 48.0,
+            position.y as f64 / scale + 48.0,
+        );
+    }
+    show_created(&app, &label, builder)
+}
+
+fn show_created(
+    app: &tauri::AppHandle,
+    label: &str,
+    builder: tauri::WebviewWindowBuilder<'_, tauri::Wry, tauri::AppHandle>,
+) -> Result<(), String> {
     let created = match builder.build() {
         Ok(created) => created,
         Err(error) => {
-            app.state::<WindowSeeds>().release(&label);
+            app.state::<WindowSeeds>().release(label);
             return Err(format!("Couldn't open another window. {error}"));
         }
     };
     let _ = apply_window_icon(&created);
-    forget_window(&app, &created);
+    forget_window(app, &created);
     let _ = created.show();
     let _ = created.set_focus();
     Ok(())
@@ -586,6 +635,7 @@ pub fn run() {
             explorer_session_load,
             explorer_session_save,
             open_explorer_window,
+            open_deep_search_window,
             window_session,
             default_explorer_status,
             set_default_explorer,
