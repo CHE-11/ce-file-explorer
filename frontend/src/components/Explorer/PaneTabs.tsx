@@ -272,7 +272,7 @@ export function PaneTabs({ idPrefix, paneIndex, pane, active, onActivate, onClos
             className={cn(
               "group flex h-7 max-w-48 min-w-24 shrink-0 cursor-default items-center gap-1.5 rounded-t-md border border-b-0 px-2 text-xs select-none",
               selected
-                ? cn("border-zinc-700 bg-zinc-950 text-zinc-100", active && "shadow-[inset_0_2px_0_var(--app-sky-400)]")
+                ? cn("border-zinc-700 bg-[var(--pane-surface)] text-zinc-100", active && "shadow-[inset_0_2px_0_var(--app-sky-400)]")
                 : pickedIds.includes(tab.id)
                   ? "border-zinc-700 bg-zinc-800 text-zinc-200"
                   : "border-transparent text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200",

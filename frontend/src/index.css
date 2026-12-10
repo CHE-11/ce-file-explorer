@@ -115,6 +115,14 @@
   --tree-folder-9: oklch(76% 0.13 295);
   --tree-folder-10: oklch(76% 0.13 325);
   --tree-folder-11: oklch(76% 0.13 350);
+  /* Copies of the text shades. A pane remaps --color-zinc-* and must not mix a token with itself. */
+  --pane-ink-50: var(--app-zinc-50);
+  --pane-ink-100: var(--app-zinc-100);
+  --pane-ink-200: var(--app-zinc-200);
+  --pane-ink-300: var(--app-zinc-300);
+  --pane-ink-400: var(--app-zinc-400);
+  --pane-ink-500: var(--app-zinc-500);
+  --pane-ink-600: var(--app-zinc-600);
 }
 
 html[data-mode="light"] {
@@ -577,13 +585,52 @@ body {
 }
 
 /* sky-950 is a near-page wash on some themes, so selection uses the accent instead. */
-/* The active pane is a lighter surface. The other panes sit darker. Tabs keep their own background. */
+/* Dark mode: the focused pane sinks and its text gets stronger. Other panes lift and their text quiets.
+   Light mode flips the surfaces. Text mixes stay the same because ink-50 is the strong text and 950 is the page. */
 .pane-active {
-  background-color: color-mix(in oklch, white 12%, var(--app-zinc-950));
+  --pane-surface: color-mix(in oklch, black 36%, var(--app-zinc-950));
+  background-color: var(--pane-surface);
+  --app-zinc-100: color-mix(in oklch, var(--pane-ink-50) 42%, var(--pane-ink-100));
+  --app-zinc-200: color-mix(in oklch, var(--pane-ink-50) 50%, var(--pane-ink-200));
+  --app-zinc-300: color-mix(in oklch, var(--pane-ink-50) 42%, var(--pane-ink-300));
+  --app-zinc-400: color-mix(in oklch, var(--pane-ink-50) 34%, var(--pane-ink-400));
+  --app-zinc-500: color-mix(in oklch, var(--pane-ink-50) 22%, var(--pane-ink-500));
+  --app-zinc-600: color-mix(in oklch, var(--pane-ink-50) 14%, var(--pane-ink-600));
+  --color-zinc-100: var(--app-zinc-100);
+  --color-zinc-200: var(--app-zinc-200);
+  --color-zinc-300: var(--app-zinc-300);
+  --color-zinc-400: var(--app-zinc-400);
+  --color-zinc-500: var(--app-zinc-500);
+  --color-zinc-600: var(--app-zinc-600);
+  color: var(--color-zinc-100);
 }
 
 .pane-inactive {
-  background-color: color-mix(in oklch, black 32%, var(--app-zinc-950));
+  --pane-surface: color-mix(in oklch, white 16%, var(--app-zinc-950));
+  background-color: var(--pane-surface);
+  --app-zinc-50: color-mix(in oklch, var(--app-zinc-950) 28%, var(--pane-ink-50));
+  --app-zinc-100: color-mix(in oklch, var(--app-zinc-950) 32%, var(--pane-ink-100));
+  --app-zinc-200: color-mix(in oklch, var(--app-zinc-950) 36%, var(--pane-ink-200));
+  --app-zinc-300: color-mix(in oklch, var(--app-zinc-950) 32%, var(--pane-ink-300));
+  --app-zinc-400: color-mix(in oklch, var(--app-zinc-950) 24%, var(--pane-ink-400));
+  --app-zinc-500: color-mix(in oklch, var(--app-zinc-950) 16%, var(--pane-ink-500));
+  --app-zinc-600: color-mix(in oklch, var(--app-zinc-950) 12%, var(--pane-ink-600));
+  --color-zinc-50: var(--app-zinc-50);
+  --color-zinc-100: var(--app-zinc-100);
+  --color-zinc-200: var(--app-zinc-200);
+  --color-zinc-300: var(--app-zinc-300);
+  --color-zinc-400: var(--app-zinc-400);
+  --color-zinc-500: var(--app-zinc-500);
+  --color-zinc-600: var(--app-zinc-600);
+  color: var(--color-zinc-100);
+}
+
+html[data-mode="light"] .pane-active {
+  --pane-surface: color-mix(in oklch, white 78%, var(--app-zinc-950));
+}
+
+html[data-mode="light"] .pane-inactive {
+  --pane-surface: color-mix(in oklch, black 12%, var(--app-zinc-950));
 }
 
 .row-selected {
