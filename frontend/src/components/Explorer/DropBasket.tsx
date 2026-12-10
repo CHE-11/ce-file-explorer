@@ -1,5 +1,5 @@
 import { Archive, ArrowRightLeft, Copy, GripVertical, Inbox, PencilRuler, Trash2, X } from "lucide-react";
-import { beginPointerDrag, useDragSession } from "../../lib/drag";
+import { beginPointerDrag, useDragSession, type DragOutEffect } from "../../lib/drag";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, useExplorer } from "../../lib/explorer-store";
 import { plural } from "../../lib/format";
@@ -53,6 +53,11 @@ export function DropBasket() {
           actions.remove(request.paths, false);
         } else if (request.target.kind === "favorites") {
           actions.addFavorites(request.paths, request.target.groupId, request.target.index);
+        }
+      },
+      onDraggedOut: (effect: DragOutEffect) => {
+        if (effect === "move") {
+          dispatch({ type: "basketClear" });
         }
       },
     });

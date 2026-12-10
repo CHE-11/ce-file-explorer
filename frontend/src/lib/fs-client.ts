@@ -4,6 +4,7 @@ import type { RemoveResult } from "../../../types/storage";
 import type {
   ClipboardFiles,
   DirListing,
+  DragOutResult,
   FileDetails,
   FsEntry,
   IconResult,
@@ -46,6 +47,11 @@ export function copyPaths(paths: string[], dest: string, inApp = true) {
 
 export function movePaths(paths: string[], dest: string, inApp = true) {
   return invoke<OpResult>("fs_move", { paths, dest, inApp });
+}
+
+/** Hands files to Windows so they can be dropped on the desktop or another program. */
+export function dragFilesOut(paths: string[], iconPng?: string | null) {
+  return invoke<DragOutResult>("fs_drag_out", { paths, iconPng: iconPng ?? null });
 }
 
 export function cancelTransfer() {

@@ -50,6 +50,13 @@ export type OpResult = {
   movedPairs?: MovedPair[];
 };
 
+/** What the program under the cursor did with a drag that left the window. */
+export type DragOutEffect = "copy" | "move" | "link" | "none";
+
+export type DragOutResult = {
+  effect: DragOutEffect;
+};
+
 export type TransferPhase = "queued" | "measuring" | "running" | "paused" | "conflict" | "done";
 
 /** Copy, move, extract, or compress progress, including the write speed for the chart. */

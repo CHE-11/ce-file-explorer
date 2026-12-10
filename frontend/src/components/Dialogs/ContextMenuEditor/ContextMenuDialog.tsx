@@ -18,6 +18,7 @@ import { cn } from "../../../lib/cn";
 import { useExplorer } from "../../../lib/explorer-store";
 import { useMenuDrag, type MenuDragPayload } from "../../../lib/menu-editor-drag";
 import { Button } from "../../Button";
+import { ProgramIcon } from "./ProgramPicker";
 import { ContextMenuAvailable } from "./ContextMenuAvailable";
 import { ContextMenuModeTabs } from "./ContextMenuModeTabs";
 import { ContextMenuPreview } from "./ContextMenuPreview";
@@ -309,7 +310,11 @@ function ContextMenuEditor({ saved, onClose, onSave }: { saved: ContextMenus; on
             drag.index === null ? "border-zinc-700 bg-zinc-900 text-zinc-400" : "border-sky-500/60 bg-zinc-900 text-zinc-100",
           )}
         >
-          {GhostIcon ? <GhostIcon id="context-menu-editor-drag-ghost-icon" className="size-3.5 shrink-0 text-zinc-400" /> : null}
+          {dragged?.kind === "open" && dragged.target.trim() ? (
+            <ProgramIcon id="context-menu-editor-drag-ghost-icon" path={dragged.target} className="size-3.5 text-zinc-400" />
+          ) : GhostIcon ? (
+            <GhostIcon id="context-menu-editor-drag-ghost-icon" className="size-3.5 shrink-0 text-zinc-400" />
+          ) : null}
           <span id="context-menu-editor-drag-ghost-label" className="truncate">
             {drag.label}
           </span>

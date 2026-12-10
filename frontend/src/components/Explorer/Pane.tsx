@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { FsEntry } from "../../../../types/explorer";
 import { listArchive } from "../../lib/archive-client";
 import { cn } from "../../lib/cn";
-import { beginPointerDrag, type DropRequest } from "../../lib/drag";
+import { beginPointerDrag, type DropRequest, type DragOutEffect } from "../../lib/drag";
 import { clickSelection, marqueeSelection, moveSelection, typeAhead, visibleEntries, type FocusMove, type SelectionState } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { PREVIEW_HEIGHT, activeTab, emptyTabData, previewBelow, tabLabel, useExplorer } from "../../lib/explorer-store";
@@ -255,6 +255,12 @@ export function Pane({ index }: { index: number }) {
     void actions.transfer(request.paths, request.target.path, request.copy);
   };
 
+  const onDraggedOut = (effect: DragOutEffect) => {
+    if (effect === "move") {
+      actions.refresh(index);
+    }
+  };
+
   const onItemPointerDown = (event: PointerEvent<HTMLElement>, entry: FsEntry) => {
     actions.activatePane(index);
     if (event.button !== 0 || data.renaming === entry.path) {
@@ -270,6 +276,7 @@ export function Pane({ index }: { index: number }) {
       folders: paths.every((path) => byPath.get(path)?.isDir),
       iconKey: iconKey(entry),
       onDrop,
+      onDraggedOut,
     });
   };
 
@@ -675,6 +682,7 @@ export function Pane({ index }: { index: number }) {
           }}
           onThisPc={() => actions.navigate(index, { kind: "this-pc", path: "" })}
           onDrop={onDrop}
+          onDraggedOut={onDraggedOut}
         />
         {tab.kind === "folder" ? (
           <>

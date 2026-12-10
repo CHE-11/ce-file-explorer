@@ -1,6 +1,6 @@
 [package]
 name = "ce-file-explorer"
-version = "1.0.13"
+version = "1.0.14"
 description = "Dual-pane file explorer for Windows"
 authors = ["you"]
 edition = "2024"

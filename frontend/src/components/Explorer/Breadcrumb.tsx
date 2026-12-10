@@ -1,7 +1,7 @@
 import { Archive, ChevronRight, Monitor, Pencil } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import type { TabKind } from "../../../../types/explorer";
-import { beginPointerDrag, type DropRequest } from "../../lib/drag";
+import { beginPointerDrag, type DragOutEffect, type DropRequest } from "../../lib/drag";
 import { iconKey } from "../../lib/icons";
 import { joinArchivePath, parentPath, pathSegments, splitArchivePath } from "../../lib/paths";
 
@@ -16,10 +16,11 @@ type BreadcrumbProps = {
   onSegmentMenu: (event: MouseEvent<HTMLElement>, path: string) => void;
   onThisPc: () => void;
   onDrop: (request: DropRequest) => void;
+  onDraggedOut?: (effect: DragOutEffect) => void;
 };
 
 /** The folder path as clickable parts. Click the empty space, or press Ctrl+L, to type a path. Drag a part to move that folder. */
-export function Breadcrumb({ id, kind, path, label, editing, onEditingChange, onNavigate, onSegmentMenu, onThisPc, onDrop }: BreadcrumbProps) {
+export function Breadcrumb({ id, kind, path, label, editing, onEditingChange, onNavigate, onSegmentMenu, onThisPc, onDrop, onDraggedOut }: BreadcrumbProps) {
   const [draft, setDraft] = useState(path);
   const input = useRef<HTMLInputElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -45,6 +46,7 @@ export function Breadcrumb({ id, kind, path, label, editing, onEditingChange, on
       folders: true,
       iconKey: iconKey({ isDir: true, extension: "", path: folder }),
       onDrop,
+      onDraggedOut,
     });
   };
 

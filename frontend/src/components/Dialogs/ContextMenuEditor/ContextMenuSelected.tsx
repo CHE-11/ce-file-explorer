@@ -153,7 +153,7 @@ export function ContextMenuSelected({ entries, selectedId, listRef, drag, onSele
                       !entry.enabled ? "bg-zinc-900 text-zinc-600" : custom ? "bg-violet-500/15 text-violet-300" : command?.danger ? "bg-red-500/10 text-red-400" : "bg-zinc-800 text-zinc-300",
                     )}
                   >
-                    <>{entry.kind === "open" && entry.target ? <ProgramIcon path={entry.target} /> : <Icon id={`context-menu-editor-row-${index}-icon`} className="size-4" aria-hidden="true" />}</>
+                    <>{entry.kind === "open" && entry.target ? <ProgramIcon id={`context-menu-editor-row-${index}-icon`} path={entry.target} className="size-4" /> : <Icon id={`context-menu-editor-row-${index}-icon`} className="size-4" aria-hidden="true" />}</>
                   </span>
                   <span id={`context-menu-editor-row-${index}-text`} className={cn("flex min-w-0 flex-1 flex-col leading-tight", !entry.enabled && "opacity-50")}>
                     <span id={`context-menu-editor-row-${index}-title-line`} className="flex min-w-0 items-center gap-2">

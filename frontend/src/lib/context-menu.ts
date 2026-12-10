@@ -109,6 +109,7 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "aliases", label: "Create aliases", group: "Tools", icon: FolderSymlink, modes: ["multiple"] },
   { id: "copy-path", label: "Copy path", group: "Tools", icon: ClipboardCopy, shortcut: "Ctrl+Shift+C", modes: ANY_ITEM },
   { id: "copy-name", label: "Copy name", group: "Tools", icon: ClipboardCopy, modes: SINGLE },
+  { id: "copy-names", label: "Copy names", group: "Tools", icon: ClipboardCopy, modes: ["multiple"] },
   { id: "terminal", label: "Open in Terminal", group: "Tools", icon: SquareTerminal, modes: FOLDERS },
   { id: "search-here", label: "Deep Search here", group: "Tools", icon: FolderSearch, modes: FOLDERS },
   { id: "reveal", label: "Show in File Explorer", group: "Tools", icon: ExternalLink, modes: SINGLE },

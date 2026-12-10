@@ -15,9 +15,9 @@ function loadPrograms() {
   return catalog;
 }
 
-export function ProgramIcon({ path }: { path: string }) {
+export function ProgramIcon({ id, path, className = "size-5" }: { id?: string; path: string; className?: string }) {
   const icon = useIcon(path || null);
-  return icon ? <img src={icon} alt="" className="size-5 shrink-0 object-contain" /> : <AppWindow aria-hidden="true" className="size-5 shrink-0 text-zinc-400" />;
+  return icon ? <img id={id} src={icon} alt="" className={cn(className, "shrink-0 object-contain")} /> : <AppWindow id={id} aria-hidden="true" className={cn(className, "shrink-0 text-zinc-400")} />;
 }
 
 export function ProgramPicker({ id, value, onChange }: { id: string; value: string; onChange: (program: Program) => void }) {

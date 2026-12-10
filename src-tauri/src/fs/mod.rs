@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod clipboard;
+pub mod drag_out;
 pub mod icons;
 pub mod images;
 pub mod list;
@@ -27,7 +28,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Runs `task` on the main thread, which owns the window and pumps its messages.
-async fn on_main<T: Send + 'static>(
+pub(crate) async fn on_main<T: Send + 'static>(
     app: &AppHandle,
     task: impl FnOnce(&AppHandle) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {

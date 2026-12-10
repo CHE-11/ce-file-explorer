@@ -45,6 +45,7 @@ import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, useExplorer, type ContextMenuState } from "../../lib/explorer-store";
 import { cn } from "../../lib/cn";
 import { isArchiveFile, isArchiveVirtualPath, isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
+import { useIcon } from "../../lib/icons";
 import { shellRunProgram, shellRunScript } from "../../lib/shell-client";
 import { focusPane } from "./Pane";
 import { SidebarIconMenu } from "./SidebarIconMenu";
@@ -55,6 +56,8 @@ type Item =
       id: string;
       label: string;
       icon?: ComponentType<{ id?: string; className?: string }>;
+      /** A program path whose shell icon replaces `icon` when Windows has one. */
+      iconPath?: string;
       shortcut?: string;
       checked?: boolean;
       danger?: boolean;
@@ -210,14 +213,10 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
               <div id={`context-menu-${entry.id}`} key={entry.id} role="separator" className="my-1 h-px bg-zinc-800" />
             );
           }
-          const Icon = entry.icon;
           return (
-            <button
-              id={`context-menu-${entry.id}`}
+            <MenuButton
               key={entry.id}
-              type="button"
-              role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
-              aria-checked={entry.checked}
+              entry={entry}
               onClick={() => {
                 if (entry.submenu === "icons") {
                   setPage("icons");
@@ -227,33 +226,49 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
                 focusPane(menu.pane);
                 entry.run();
               }}
-              className={cn(
-                "flex w-full items-center gap-2 px-3 py-1 text-left outline-none hover:bg-zinc-800 focus:bg-zinc-800",
-                entry.danger ? "text-red-300" : "text-zinc-200",
-              )}
-            >
-              <span id={`context-menu-${entry.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
-                {entry.checked ? (
-                  <Check id={`context-menu-${entry.id}-check`} className="size-3.5 text-sky-400" />
-                ) : Icon ? (
-                  <Icon id={`context-menu-${entry.id}-icon`} className="size-3.5" />
-                ) : null}
-              </span>
-              <span id={`context-menu-${entry.id}-label`} className="flex-1 truncate">
-                {entry.label}
-              </span>
-              {entry.submenu === "icons" ? (
-                <ChevronRight id={`context-menu-${entry.id}-chevron`} className="size-3.5 text-zinc-500" aria-hidden="true" />
-              ) : entry.shortcut ? (
-                <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-xs text-zinc-500">
-                  {entry.shortcut}
-                </span>
-              ) : null}
-            </button>
+            />
           );
         })
       )}
     </div>
+  );
+}
+
+function MenuButton({ entry, onClick }: { entry: Extract<Item, { kind: "item" }>; onClick: () => void }) {
+  const Icon = entry.icon;
+  const shell = useIcon(entry.iconPath || null);
+  return (
+    <button
+      id={`context-menu-${entry.id}`}
+      type="button"
+      role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+      aria-checked={entry.checked}
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-2 px-3 py-1 text-left outline-none hover:bg-zinc-800 focus:bg-zinc-800",
+        entry.danger ? "text-red-300" : "text-zinc-200",
+      )}
+    >
+      <span id={`context-menu-${entry.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
+        {entry.checked ? (
+          <Check id={`context-menu-${entry.id}-check`} className="size-3.5 text-sky-400" />
+        ) : shell ? (
+          <img id={`context-menu-${entry.id}-icon`} src={shell} alt="" className="size-3.5 object-contain" />
+        ) : Icon ? (
+          <Icon id={`context-menu-${entry.id}-icon`} className="size-3.5" />
+        ) : null}
+      </span>
+      <span id={`context-menu-${entry.id}-label`} className="flex-1 truncate">
+        {entry.label}
+      </span>
+      {entry.submenu === "icons" ? (
+        <ChevronRight id={`context-menu-${entry.id}-chevron`} className="size-3.5 text-zinc-500" aria-hidden="true" />
+      ) : entry.shortcut ? (
+        <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-xs text-zinc-500">
+          {entry.shortcut}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -478,6 +493,9 @@ function buildItems(
         shortcut: "Ctrl+Shift+C",
       }),
     );
+    if (paths.length > 1) {
+      items.push(item("copy-names", "Copy names", () => void actions.copyText(paths.map(placeLabel).join("\r\n"), "names"), { icon: ClipboardCopy }));
+    }
     if (single) {
       items.push(item("copy-name", "Copy name", () => void actions.copyText(place ? placeLabel(single) : nameOf(single), "name"), { icon: ClipboardCopy }));
     }
@@ -636,7 +654,7 @@ function customRows(menu: ContextMenuState, config: ContextMenuEntry[], actions:
       rows.push(
         item(entry.id, entry.label.trim() || "Open in", () => {
           void shellRunProgram(program, paths).catch((error) => actions.fail(error));
-        }, { icon: ExternalLink }),
+        }, { icon: ExternalLink, iconPath: program }),
       );
     } else if (entry.kind === "script") {
       const command = expandScript(entry.target, paths, folder);

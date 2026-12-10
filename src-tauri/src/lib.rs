@@ -1,10 +1,10 @@
 mod app_settings;
-mod programs;
 mod com;
 mod deep_search;
 mod default_explorer;
 mod dev_feedback;
 mod fs;
+mod programs;
 mod recycle_bin;
 mod rename;
 mod shred;
@@ -604,6 +604,7 @@ pub fn run() {
             fs::fs_exists,
             fs::fs_copy,
             fs::fs_move,
+            fs::drag_out::fs_drag_out,
             fs::fs_transfer_cancel,
             fs::fs_transfer_pause,
             fs::fs_transfer_resume,

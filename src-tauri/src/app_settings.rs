@@ -407,6 +407,7 @@ const MULTIPLE_BUILTINS: &[&str] = &[
     "bleach",
     "aliases",
     "copy-path",
+    "copy-names",
     "properties",
     "more",
 ];
@@ -483,7 +484,13 @@ impl ContextMenus {
             .folder
             .iter()
             .filter(|entry| matches!(entry.kind.as_str(), "open" | "script"))
-            .map(|entry| (entry.kind.clone(), entry.label.clone(), entry.target.clone()))
+            .map(|entry| {
+                (
+                    entry.kind.clone(),
+                    entry.label.clone(),
+                    entry.target.clone(),
+                )
+            })
             .collect();
         let mut existing_ids: std::collections::HashSet<String> =
             self.folder.iter().map(|entry| entry.id.clone()).collect();
@@ -492,7 +499,11 @@ impl ContextMenus {
             if !matches!(entry.kind.as_str(), "open" | "script") {
                 continue;
             }
-            let key = (entry.kind.clone(), entry.label.clone(), entry.target.clone());
+            let key = (
+                entry.kind.clone(),
+                entry.label.clone(),
+                entry.target.clone(),
+            );
             if existing_keys.insert(key) && existing_ids.insert(entry.id.clone()) {
                 extra_customs.push(entry);
             }
@@ -1367,8 +1378,10 @@ impl PortableFile {
         self.explorer_row_height = clamp_explorer_row_height(self.explorer_row_height);
         self.font_family = normalize_font_family(&self.font_family);
         self.font_weight = ((self.font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
-        self.explorer_font_weight = ((self.explorer_font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
-        self.sidebar_font_weight = ((self.sidebar_font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
+        self.explorer_font_weight =
+            ((self.explorer_font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
+        self.sidebar_font_weight =
+            ((self.sidebar_font_weight.clamp(100, 900) + 50) / 100 * 100).min(900);
         self.sidebar_zoom = clamp_zoom(self.sidebar_zoom);
         self.sidebar_density = normalize_density(&self.sidebar_density);
         self.sidebar_group_spacing = clamp_group_spacing(self.sidebar_group_spacing);
@@ -1713,7 +1726,12 @@ mod tests {
         assert_eq!(loaded.explorer, ExplorerFile::default());
         assert!(loaded.deep_search.show_ignore);
         assert_eq!(loaded.folder_rules["enabled"], true);
-        assert!(loaded.folder_rules["folders"].as_array().unwrap().is_empty());
+        assert!(
+            loaded.folder_rules["folders"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
 
         let mut next = loaded;
         next.explorer.show_hidden = true;
@@ -1759,7 +1777,10 @@ mod tests {
         assert_eq!(saved.folder_rules["folders"][0]["path"], r"C:\Downloads");
         let raw = std::fs::read_to_string(&path).unwrap();
         assert_eq!(saved.explorer_zoom, 130);
-        assert_eq!(saved.explorer_row_height, super::DEFAULT_EXPLORER_ROW_HEIGHT);
+        assert_eq!(
+            saved.explorer_row_height,
+            super::DEFAULT_EXPLORER_ROW_HEIGHT
+        );
         assert!(raw.contains("\"explorerZoom\""));
         assert!(raw.contains("\"explorerRowHeight\""));
         assert!(raw.contains("\"folderRules\""));

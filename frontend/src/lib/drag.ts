@@ -1,5 +1,6 @@
-import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { useSyncExternalStore } from "react";
+import type { DragOutEffect } from "../../../types/explorer";
+import { dragFilesOut } from "./fs-client";
 import { cachedIcon } from "./icons";
 import { isArchiveVirtualPath, isInside, parentPath, samePath, volumeOf } from "./paths";
 
@@ -48,6 +49,8 @@ export type DragSession = {
   target: DropTarget | null;
   copy: boolean;
 };
+
+export type { DragOutEffect };
 
 export type DropRequest = {
   paths: string[];
@@ -242,11 +245,13 @@ type BeginOptions = {
   /** Reorder this sidebar group. Leaving the window cancels instead of starting a native file drag. */
   group?: GroupDrag;
   onDrop: (request: DropRequest) => void;
+  /** The shell finished a drag that left the window. `move` means the originals are gone. */
+  onDraggedOut?: (effect: DragOutEffect) => void;
 };
 
 /**
  * Call from pointerdown. Nothing happens until the pointer moves a few pixels.
- * Leaving the window hands the files to a native drag so they can land in other apps.
+ * Leaving the window hands the files to Windows so they can land on the desktop or in another program.
  */
 export function beginPointerDrag(event: Pick<PointerEvent, "button" | "clientX" | "clientY" | "pointerId">, options: BeginOptions) {
   if (event.button !== 0 || (options.paths.length === 0 && !options.group)) {
@@ -256,12 +261,14 @@ export function beginPointerDrag(event: Pick<PointerEvent, "button" | "clientX" 
   const startY = event.clientY;
   const pointerId = event.pointerId;
   let started = false;
+  let handedOff = false;
 
   const finish = () => {
     window.removeEventListener("pointermove", onMove, true);
     window.removeEventListener("pointerup", onUp, true);
     window.removeEventListener("pointercancel", onCancel, true);
     window.removeEventListener("keydown", onKey, true);
+    document.documentElement.removeEventListener("pointerleave", onLeave);
     highlightTarget(null);
     document.body.style.cursor = "";
     if (session) {
@@ -270,12 +277,38 @@ export function beginPointerDrag(event: Pick<PointerEvent, "button" | "clientX" 
     }
   };
 
-  const goNative = () => {
-    const paths = options.paths;
+  const handOff = () => {
+    if (handedOff || !started) {
+      return;
+    }
+    handedOff = true;
+    if (options.alias || options.group) {
+      finish();
+      suppressNextClick();
+      return;
+    }
+    const paths = options.paths.filter((path) => path.length > 0 && !isArchiveVirtualPath(path));
+    if (paths.length === 0) {
+      finish();
+      suppressNextClick();
+      return;
+    }
     const icon = dragIcon(paths.length, options.iconKey);
+    try {
+      if (document.documentElement.hasPointerCapture(pointerId)) {
+        document.documentElement.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // The pointer was never captured. The shell drag still starts.
+    }
     finish();
-    suppressNextClick();
-    void startDrag({ item: paths, icon }).catch(() => undefined);
+    const releaseClicks = holdClicks();
+    void dragFilesOut(paths, icon)
+      .then((result) => options.onDraggedOut?.(result.effect))
+      .catch(() => undefined)
+      .finally(() => {
+        window.setTimeout(releaseClicks, 80);
+      });
   };
 
   const update = (moveEvent: PointerEvent) => {
@@ -310,22 +343,25 @@ export function beginPointerDrag(event: Pick<PointerEvent, "button" | "clientX" 
       started = true;
       document.body.style.cursor = "grabbing";
       window.getSelection()?.removeAllRanges();
-    }
-    const outside =
-      moveEvent.clientX <= 0 || moveEvent.clientY <= 0 || moveEvent.clientX >= window.innerWidth - 1 || moveEvent.clientY >= window.innerHeight - 1;
-    if (outside) {
-      if (options.alias || options.group) {
-        const moved = started;
-        finish();
-        if (moved) {
-          suppressNextClick();
-        }
-        return;
+      // Keep receiving moves after the cursor leaves, so the coordinates can go outside the page.
+      try {
+        document.documentElement.setPointerCapture(pointerId);
+      } catch {
+        // pointerleave still reports the exit when capture is unavailable.
       }
-      goNative();
+    }
+    if (pointerOutside(moveEvent)) {
+      handOff();
       return;
     }
     update(moveEvent);
+  };
+
+  const onLeave = (leaveEvent: PointerEvent) => {
+    if (leaveEvent.pointerId !== pointerId) {
+      return;
+    }
+    handOff();
   };
 
   const onUp = (upEvent: PointerEvent) => {
@@ -364,6 +400,25 @@ export function beginPointerDrag(event: Pick<PointerEvent, "button" | "clientX" 
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onCancel, true);
   window.addEventListener("keydown", onKey, true);
+  document.documentElement.addEventListener("pointerleave", onLeave);
+}
+
+/** True once the cursor has left the window, including when the page clamps client coordinates. */
+function pointerOutside(event: Pick<PointerEvent, "clientX" | "clientY" | "screenX" | "screenY">) {
+  if (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight) {
+    return true;
+  }
+  const width = window.outerWidth;
+  const height = window.outerHeight;
+  if (width <= 0 || height <= 0) {
+    return false;
+  }
+  // A few pixels of slack, so a rounding difference at the frame does not start a shell drag
+  // while the cursor is still over a row at the edge of the page.
+  const slop = 8;
+  const left = window.screenX;
+  const top = window.screenY;
+  return event.screenX < left - slop || event.screenY < top - slop || event.screenX >= left + width + slop || event.screenY >= top + height + slop;
 }
 
 /** The click that follows a drop should not select or open the row under the cursor. */
@@ -374,6 +429,16 @@ function suppressNextClick() {
   };
   window.addEventListener("click", swallow, { capture: true, once: true });
   window.setTimeout(() => window.removeEventListener("click", swallow, true), 50);
+}
+
+/** Swallows clicks until the caller releases them. A shell drag outlasts one click event. */
+function holdClicks() {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", swallow, true);
+  return () => window.removeEventListener("click", swallow, true);
 }
 
 /** A PNG for the native drag: the first item's icon with a count badge. */

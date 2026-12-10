@@ -1,5 +1,6 @@
 import type { ContextMenuEntry, ContextMenuMode } from "../../../../../types/app";
 import { builtinCommand, entryIcon, entryIncomplete, modeInfo, rowTitle } from "../../../lib/context-menu";
+import { useIcon } from "../../../lib/icons";
 import { cn } from "../../../lib/cn";
 
 type PreviewRow = { kind: "separator"; id: string } | { kind: "item"; id: string; entry: ContextMenuEntry };
@@ -59,7 +60,6 @@ export function ContextMenuPreview({ mode, entries, selectedId, onSelect }: { mo
               }
               const entry = row.entry;
               const command = entry.kind === "builtin" ? builtinCommand(entry.builtin) : undefined;
-              const Icon = command?.toggle ? null : entryIcon(entry);
               const active = entry.id === selectedId;
               return (
                 <button
@@ -75,7 +75,7 @@ export function ContextMenuPreview({ mode, entries, selectedId, onSelect }: { mo
                   )}
                 >
                   <span id={`context-menu-editor-preview-${row.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
-                    {Icon ? <Icon id={`context-menu-editor-preview-${row.id}-icon`} className="size-3.5" aria-hidden="true" /> : null}
+                    <PreviewIcon id={`context-menu-editor-preview-${row.id}-icon`} entry={entry} />
                   </span>
                   <span id={`context-menu-editor-preview-${row.id}-label`} className="flex-1 truncate">
                     {rowTitle(entry)}
@@ -101,4 +101,18 @@ export function ContextMenuPreview({ mode, entries, selectedId, onSelect }: { mo
       </div>
     </aside>
   );
+}
+
+function PreviewIcon({ id, entry }: { id: string; entry: ContextMenuEntry }) {
+  const program = entry.kind === "open" ? entry.target.trim() : "";
+  const shell = useIcon(program || null);
+  if (shell) {
+    return <img id={id} src={shell} alt="" className="size-3.5 object-contain" />;
+  }
+  const command = entry.kind === "builtin" ? builtinCommand(entry.builtin) : undefined;
+  if (command?.toggle) {
+    return null;
+  }
+  const Icon = entryIcon(entry);
+  return <Icon id={id} className="size-3.5" aria-hidden="true" />;
 }
