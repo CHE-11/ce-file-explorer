@@ -26,12 +26,12 @@ export function NavSidebar({ width, collapsed, onToggleCollapsed }: { width: num
     }
   };
 
-  const menu = (event: MouseEvent<HTMLElement>, path: string, favorite?: { groupId: string; itemId: string | null }) => {
+  const menu = (event: MouseEvent<HTMLElement>, path: string, favorite?: { groupId: string; itemId: string | null }, removable = false) => {
     event.preventDefault();
     event.stopPropagation();
     dispatch({
       type: "contextMenu",
-      menu: { x: event.clientX, y: event.clientY, pane: paneIndex, folder: null, paths: path ? [path] : [], source: "sidebar", favorite },
+      menu: { x: event.clientX, y: event.clientY, pane: paneIndex, folder: null, paths: path ? [path] : [], source: "sidebar", favorite, removable },
     });
   };
 
@@ -115,7 +115,7 @@ export function NavSidebar({ width, collapsed, onToggleCollapsed }: { width: num
                   drive={drive}
                   current={currentPath !== null && samePath(currentPath, `${drive.letter.slice(0, 2)}\\`)}
                   onOpen={open}
-                  onContextMenu={(event, path) => menu(event, path)}
+                  onContextMenu={(event, path) => menu(event, path, undefined, drive.removable)}
                 />
               ))}
             </div>

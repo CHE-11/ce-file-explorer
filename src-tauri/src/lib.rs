@@ -691,6 +691,7 @@ pub fn run() {
             fs::clipboard_clear,
             fs::clipboard_has_files,
             fs::shell_open,
+            fs::shell_eject,
             fs::shell_open_with,
             fs::shell_properties,
             fs::shell_reveal,

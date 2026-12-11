@@ -35,6 +35,7 @@ import {
   SquareTerminal,
   StarOff,
   Trash2,
+  Unplug,
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
@@ -46,7 +47,7 @@ import { activeTab, useExplorer, type ContextMenuState } from "../../lib/explore
 import { cn } from "../../lib/cn";
 import { isArchiveFile, isArchiveVirtualPath, isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
 import { useIcon } from "../../lib/icons";
-import { shellRunProgram, shellRunScript } from "../../lib/shell-client";
+import { shellEject, shellRunProgram, shellRunScript } from "../../lib/shell-client";
 import { focusPane } from "./Pane";
 import { SidebarIconMenu } from "./SidebarIconMenu";
 
@@ -363,6 +364,10 @@ function buildItems(
           { icon: Eye, shortcut: "Space" },
         ),
       );
+    }
+    if (single && menu.source === "sidebar" && menu.removable) {
+      items.push(separator("drive-sep"));
+      items.push(item("eject", "Eject", () => void shellEject(single), { icon: Unplug }));
     }
     if (single && !isDir(single)) {
       items.push(item("open-with", "Open with…", () => void actions.openWith(single), { icon: ExternalLink }));

@@ -50,6 +50,11 @@ pub fn open(path: &str, owner: Option<isize>) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+pub fn eject(path: &str) -> Result<(), String> {
+    shell_execute("eject", path, None, None)
+}
+
+#[cfg(windows)]
 fn shell_execute(
     verb: &str,
     path: &str,
@@ -436,6 +441,9 @@ pub fn run_script(command: &str) -> Result<(), String> {
 mod fallback {
     const MESSAGE: &str = "ce-file-explorer only works on Windows.";
     pub fn open(_path: &str, _owner: Option<isize>) -> Result<(), String> {
+        Err(MESSAGE.into())
+    }
+    pub fn eject(_path: &str) -> Result<(), String> {
         Err(MESSAGE.into())
     }
     pub fn open_with(_path: &str, _owner: Option<isize>) -> Result<(), String> {

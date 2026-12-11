@@ -90,6 +90,8 @@ export type ContextMenuState = {
   folders?: boolean;
   /** Set for favorites. `itemId` is null for the group header. */
   favorite?: { groupId: string; itemId: string | null };
+  /** Set for removable drives in the sidebar. */
+  removable?: boolean;
 };
 
 export type Notice = {

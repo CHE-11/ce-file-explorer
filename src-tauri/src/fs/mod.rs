@@ -403,6 +403,25 @@ pub async fn shell_open(window: tauri::WebviewWindow, path: String) -> Result<()
 }
 
 #[tauri::command]
+pub async fn shell_eject(path: String) -> Result<(), String> {
+    blocking(move || {
+        let letter = path.trim().trim_end_matches(['\\', '/']);
+        if letter.len() != 2 || !letter.ends_with(':') {
+            return Err("Choose a removable drive.".into());
+        }
+        let drive = crate::storage::drives::list()
+            .into_iter()
+            .find(|drive| drive.letter.eq_ignore_ascii_case(letter))
+            .ok_or_else(|| "The drive is no longer available.".to_string())?;
+        if !drive.removable {
+            return Err("Only removable drives can be ejected.".into());
+        }
+        shell::eject(&drive.letter)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn shell_open_with(
     app: AppHandle,
     window: tauri::WebviewWindow,

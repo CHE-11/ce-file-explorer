@@ -5,6 +5,10 @@ export function shellOpen(path: string) {
   return invoke<void>("shell_open", { path });
 }
 
+export function shellEject(path: string) {
+  return invoke<void>("shell_eject", { path });
+}
+
 export function shellOpenWith(path: string) {
   return invoke<void>("shell_open_with", { path });
 }
