@@ -1,0 +1,69 @@
+# Each task is a name and command. Keys follow VS Code tasks.json conventions.
+# Tasks with the same presentation.group open side by side in one split terminal.
+# These tasks are exposed to the agent as the tasks MCP.
+
+"Install Deps":
+  command: "pnpm install"
+  color: "#8fbce1"
+  options:
+    cwd: "${workspaceFolder}"
+  presentation:
+    reveal: always
+
+"Run Dev":
+  command: "pnpm tauri dev"
+  color: "#cef413"
+  isBackground: true
+  readyPattern: "ce-file-explorer\\.exe|Finished .*dev.* profile"
+  options:
+    cwd: "${workspaceFolder}"
+  presentation:
+    reveal: always
+
+"Bump":
+  command: "pnpm version:bump"
+  color: "#c49816"
+  group:
+    kind: build
+    isDefault: true
+  options:
+    cwd: "${workspaceFolder}"
+  presentation:
+    reveal: always
+
+"Build":
+  command: "pnpm build:exe"
+  color: "#35f835"
+  group: build
+  options:
+    cwd: "${workspaceFolder}"
+  presentation:
+    reveal: always
+
+"Publish":
+  command: "pnpm publish:exe"
+  color: "#c084fc"
+  options:
+    cwd: "${workspaceFolder}"
+  presentation:
+    reveal: always
+
+"Cargo Audit":
+  command: 'cargo audit --file "${workspaceFolder}/src-tauri/Cargo.lock"'
+  color: "#ffb22d"
+  group: build
+  options:
+    cwd: "${workspaceFolder}/src-tauri"
+  presentation:
+    reveal: always
+    close: false
+
+"Cargo Clean":
+  command: "cargo clean"
+  color: "#ff0202"
+  group: build
+  options:
+    cwd: "${workspaceFolder}/src-tauri"
+  presentation:
+    reveal: always
+    close: true

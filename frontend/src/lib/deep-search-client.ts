@@ -13,8 +13,9 @@ export function deepSearchStart(
   drive: string,
   targets: { fileName: boolean; folderName: boolean; filePath: boolean; fileText: boolean },
   ignore: string,
+  caseSensitive: boolean,
 ) {
-  return invoke<DeepSearchStart>("deep_search_start", { query, drive, ...targets, ignore });
+  return invoke<DeepSearchStart>("deep_search_start", { query, drive, ...targets, ignore, caseSensitive });
 }
 
 export function deepSearchCancel() {

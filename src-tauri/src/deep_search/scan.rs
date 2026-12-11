@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 use super::ignore::IgnoreSet;
-use super::query::{Query, contains_ci, eq_ci, find_ci};
+use super::query::{Query, contains, eq_ci, find, find_ci};
 
 const MAX_HITS: u64 = 400;
 const MAX_BYTES: u64 = 1_500_000;
@@ -235,9 +235,9 @@ fn emit_dir(query: &Query, targets: Targets, name: &str, components: &[String]) 
         return query
             .folders
             .iter()
-            .any(|sequence| sequence.last().is_some_and(|last| eq_ci(last, name)));
+            .any(|sequence| sequence.last().is_some_and(|last| if query.case_sensitive { last == name } else { eq_ci(last, name) }));
     }
-    targets.folder_name && query.words.iter().all(|word| contains_ci(name, word))
+    targets.folder_name && query.words.iter().all(|word| contains(name, word, query.case_sensitive))
 }
 
 fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
@@ -262,12 +262,12 @@ fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
             .query
             .words
             .iter()
-            .all(|word| contains_ci(name, word))
+            .all(|word| contains(name, word, session.query.case_sensitive))
     {
         session.record(hit(path, name, false, MatchKind::Name, None, None));
         return;
     }
-    if path_counts && path_has_words(path, &session.query.words) {
+    if path_counts && path_has_words(path, &session.query.words, session.query.case_sensitive) {
         session.record(hit(path, name, false, MatchKind::Path, None, None));
         return;
     }
@@ -278,13 +278,13 @@ fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
         return;
     };
     if !session.query.words.iter().all(|word| {
-        (name_counts && contains_ci(name, word))
-            || (path_counts && contains_ci(&path.to_string_lossy(), word))
-            || contains_ci(&text, word)
+        (name_counts && contains(name, word, session.query.case_sensitive))
+            || (path_counts && contains(&path.to_string_lossy(), word, session.query.case_sensitive))
+            || contains(&text, word, session.query.case_sensitive)
     }) {
         return;
     }
-    let (line, excerpt) = excerpt_for(&text, &session.query.words, name);
+    let (line, excerpt) = excerpt_for(&text, &session.query.words, name, session.query.case_sensitive);
     session.record(hit(
         path,
         name,
@@ -295,9 +295,9 @@ fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
     ));
 }
 
-fn path_has_words(path: &Path, words: &[String]) -> bool {
+fn path_has_words(path: &Path, words: &[String], case_sensitive: bool) -> bool {
     let text = path.to_string_lossy();
-    words.iter().all(|word| contains_ci(&text, word))
+    words.iter().all(|word| contains(&text, word, case_sensitive))
 }
 
 fn hit(
@@ -318,15 +318,15 @@ fn hit(
     }
 }
 
-fn excerpt_for(text: &str, words: &[String], name: &str) -> (u32, String) {
+fn excerpt_for(text: &str, words: &[String], name: &str, case_sensitive: bool) -> (u32, String) {
     let focus = words
         .iter()
-        .find(|word| !contains_ci(name, word))
+        .find(|word| !contains(name, word, case_sensitive))
         .or_else(|| words.first());
     let Some(focus) = focus else {
         return (1, String::new());
     };
-    let Some(at) = find_ci(text, focus) else {
+    let Some(at) = find(text, focus, case_sensitive) else {
         return (1, String::new());
     };
     let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
@@ -833,7 +833,7 @@ mod tests {
     fn run(root: &std::path::Path, query: &str, targets: super::Targets, ignore: &str) -> Session {
         let generation = Arc::new(AtomicU64::new(1));
         let session = Session::new(
-            parse(query).unwrap(),
+            parse(query, false).unwrap(),
             targets,
             IgnoreSet::new(ignore),
             1,

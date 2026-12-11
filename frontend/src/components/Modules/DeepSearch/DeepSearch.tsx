@@ -62,6 +62,7 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
   const [folderName, setFolderName] = useState(true);
   const [filePath, setFilePath] = useState(true);
   const [fileText, setFileText] = useState(true);
+  const [caseSensitive, setCaseSensitive] = useState(false);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
   const [hits, setHits] = useState<DeepSearchHit[]>([]);
   const [scanned, setScanned] = useState(0);
@@ -258,7 +259,7 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
     setDeleteNote(null);
     anchor.current = null;
     try {
-      const started = await deepSearchStart(text, drive, { fileName, folderName, filePath, fileText }, ignore);
+      const started = await deepSearchStart(text, drive, { fileName, folderName, filePath, fileText }, ignore, caseSensitive);
       active.current = started.id;
       const slot = buffer.current.get(started.id) ?? emptyLive();
       buffer.current.clear();
@@ -443,6 +444,10 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
             <KindToggle id="deep-search-file-path" label="File path" pressed={filePath} onToggle={() => setFilePath((value) => !value)} />
             <KindToggle id="deep-search-file-text" label="File text" pressed={fileText} onToggle={() => setFileText((value) => !value)} />
           </div>
+          <label id="deep-search-case-sensitive" className="flex items-center gap-1.5 text-xs text-zinc-300">
+            <input type="checkbox" checked={caseSensitive} onChange={(event) => setCaseSensitive(event.target.checked)} />
+            Match case
+          </label>
           <label id="deep-search-drive-label" htmlFor="deep-search-drive" className="sr-only">
             Drive
           </label>

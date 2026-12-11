@@ -10,6 +10,7 @@ use regex::Regex;
 
 #[derive(Debug)]
 pub struct Query {
+    pub case_sensitive: bool,
     pub words: Vec<String>,
     pub folders: Vec<Vec<String>>,
     pub globs: Vec<PathGlob>,
@@ -21,8 +22,9 @@ pub struct PathGlob {
     name_only: bool,
 }
 
-pub fn parse(input: &str) -> Result<Query, String> {
+pub fn parse(input: &str, case_sensitive: bool) -> Result<Query, String> {
     let mut query = Query {
+        case_sensitive,
         words: Vec::new(),
         folders: Vec::new(),
         globs: Vec::new(),
@@ -35,7 +37,7 @@ pub fn parse(input: &str) -> Result<Query, String> {
             continue;
         }
         if is_glob(&token) {
-            query.globs.push(compile_glob(&token)?);
+            query.globs.push(compile_glob(&token, case_sensitive)?);
             continue;
         }
         if is_path(&token) {
@@ -58,7 +60,7 @@ impl Query {
     pub fn folders_match(&self, components: &[String]) -> bool {
         self.folders
             .iter()
-            .all(|sequence| contains_sequence(components, sequence))
+            .all(|sequence| contains_sequence(components, sequence, self.case_sensitive))
     }
 
     pub fn file_globs_match(&self, name: &str, relative: &str) -> bool {
@@ -104,6 +106,14 @@ pub(crate) fn contains_ci(haystack: &str, needle: &str) -> bool {
 
 pub(crate) fn eq_ci(left: &str, right: &str) -> bool {
     left == right || left.eq_ignore_ascii_case(right) || left.to_lowercase() == right.to_lowercase()
+}
+
+pub(crate) fn find(haystack: &str, needle: &str, case_sensitive: bool) -> Option<usize> {
+    if case_sensitive { haystack.find(needle) } else { find_ci(haystack, needle) }
+}
+
+pub(crate) fn contains(haystack: &str, needle: &str, case_sensitive: bool) -> bool {
+    find(haystack, needle, case_sensitive).is_some()
 }
 
 fn tokenize(input: &str) -> Vec<String> {
@@ -166,7 +176,7 @@ pub(crate) fn is_drive(part: &str) -> bool {
     )
 }
 
-fn compile_glob(raw: &str) -> Result<PathGlob, String> {
+fn compile_glob(raw: &str, case_sensitive: bool) -> Result<PathGlob, String> {
     let anchored = raw.starts_with('/') || raw.starts_with('\\');
     let pattern = raw.trim_matches(['/', '\\']).replace('\\', "/");
     if pattern.is_empty() {
@@ -174,10 +184,11 @@ fn compile_glob(raw: &str) -> Result<PathGlob, String> {
     }
     let name_only = !pattern.contains('/') && !pattern.contains("**");
     let body = glob_body(&pattern);
+    let insensitive = if case_sensitive { "" } else { "(?i)" };
     let expression = if name_only || anchored {
-        format!("(?i)^{body}$")
+        format!("{insensitive}^{body}$")
     } else {
-        format!("(?i)(?:^|.*/){body}$")
+        format!("{insensitive}(?:^|.*/){body}$")
     };
     let regex = Regex::new(&expression).map_err(|_| format!("\"{raw}\" is not a file name."))?;
     Ok(PathGlob { regex, name_only })
@@ -206,7 +217,7 @@ fn glob_body(pattern: &str) -> String {
     body
 }
 
-fn contains_sequence(components: &[String], sequence: &[String]) -> bool {
+fn contains_sequence(components: &[String], sequence: &[String], case_sensitive: bool) -> bool {
     if sequence.is_empty() || components.len() < sequence.len() {
         return false;
     }
@@ -214,7 +225,7 @@ fn contains_sequence(components: &[String], sequence: &[String]) -> bool {
         window
             .iter()
             .zip(sequence)
-            .all(|(component, expected)| eq_ci(component, expected))
+            .all(|(component, expected)| if case_sensitive { component == expected } else { eq_ci(component, expected) })
     })
 }
 
@@ -228,7 +239,7 @@ mod tests {
 
     #[test]
     fn classifies_git_style_tokens() {
-        let query = parse(r#""exact phrase" /src/lib *.env"#).unwrap();
+        let query = parse(r#""exact phrase" /src/lib *.env"#, false).unwrap();
         assert_eq!(query.words, vec!["exact phrase".to_string()]);
         assert_eq!(query.folders, vec![comps(&["src", "lib"])]);
         assert_eq!(query.globs.len(), 1);
@@ -237,30 +248,30 @@ mod tests {
 
     #[test]
     fn parse_rejects_a_blank_search_or_an_ignore_rule() {
-        assert!(parse("   ").is_err());
-        assert!(parse("!/node_modules !*.log").is_err());
+        assert!(parse("   ", false).is_err());
+        assert!(parse("!/node_modules !*.log", false).is_err());
         assert!(
-            parse("invoice !cache")
+            parse("invoice !cache", false)
                 .unwrap_err()
                 .contains("Ignore panel")
         );
-        assert!(parse("invoice :!/dist").is_err());
+        assert!(parse("invoice :!/dist", false).is_err());
     }
 
     #[test]
     fn folders_match_a_path_sequence_anywhere() {
-        let query = parse("/src/lib").unwrap();
+        let query = parse("/src/lib", false).unwrap();
         assert!(query.folders_match(&comps(&["C:", "proj", "src", "lib", "inner"])));
         assert!(!query.folders_match(&comps(&["C:", "proj", "src"])));
         assert!(contains_sequence(
             &comps(&["Users", "Connor"]),
-            &comps(&["Users", "Connor"])
+            &comps(&["Users", "Connor"]), false
         ));
     }
 
     #[test]
     fn globs_match_file_names_and_anchored_paths() {
-        let query = parse("*.env src/*.ts /top/*.md").unwrap();
+        let query = parse("*.env src/*.ts /top/*.md", false).unwrap();
         assert!(query.file_globs_match("app.env", "dir/app.env"));
         assert!(query.file_globs_match(".env", ".env"));
         assert!(!query.file_globs_match("app.env.bak", "app.env.bak"));
@@ -272,7 +283,7 @@ mod tests {
 
     #[test]
     fn a_drive_letter_is_not_a_folder_name() {
-        let query = parse("C:/Users/Connor").unwrap();
+        let query = parse("C:/Users/Connor", false).unwrap();
         assert_eq!(query.folders, vec![comps(&["Users", "Connor"])]);
     }
 }

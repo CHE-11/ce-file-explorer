@@ -74,8 +74,9 @@ impl DeepSearch {
         drive: &str,
         targets: Targets,
         ignore: &str,
+        case_sensitive: bool,
     ) -> Result<DeepSearchStart, String> {
-        let query = query::parse(query)?;
+        let query = query::parse(query, case_sensitive)?;
         let roots = roots_for(drive)?;
         let id = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let stop = Arc::new(AtomicBool::new(false));
@@ -150,6 +151,7 @@ pub fn deep_search_start(
     file_path: bool,
     file_text: bool,
     ignore: String,
+    case_sensitive: bool,
 ) -> Result<DeepSearchStart, String> {
     search.start(
         app,
@@ -162,6 +164,7 @@ pub fn deep_search_start(
             file_text,
         },
         &ignore,
+        case_sensitive,
     )
 }
 
