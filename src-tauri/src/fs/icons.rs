@@ -294,14 +294,178 @@ fn hbitmap_to_png(
 
 #[cfg(windows)]
 fn encode_rgba(width: u32, height: u32, pixels: &[u8]) -> Option<Vec<u8>> {
-    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::ImageEncoder;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 
     let mut output = Vec::new();
     // Icons are tiny. Fast compression keeps a directory of new file types from stalling on deflate.
-    let encoder = PngEncoder::new_with_quality(&mut output, CompressionType::Fast, FilterType::NoFilter);
+    let encoder =
+        PngEncoder::new_with_quality(&mut output, CompressionType::Fast, FilterType::NoFilter);
     encoder
         .write_image(pixels, width, height, image::ExtendedColorType::Rgba8)
         .ok()?;
     Some(output)
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentTypeResult {
+    pub extension: String,
+    /// The MIME type Windows associates with the extension, such as `image/png`.
+    pub mime: Option<String>,
+}
+
+pub fn content_types(extensions: &[String]) -> Vec<ContentTypeResult> {
+    extensions
+        .iter()
+        .take(64)
+        .map(|extension| ContentTypeResult {
+            extension: extension.clone(),
+            mime: content_type(extension),
+        })
+        .collect()
+}
+
+/// The MIME type Windows associates with an extension. `png` and `.png` are the same.
+pub fn content_type(extension: &str) -> Option<String> {
+    let extension = extension
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    if extension.is_empty() || extension.len() > 32 || extension.contains(['\\', '/', ' ', '.']) {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        windows_content_type(&extension)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = extension;
+        None
+    }
+}
+
+/// Reads an image the user chose and returns a data URL small enough to keep in settings.
+pub fn custom_icon(path: &str) -> Result<String, String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err("Choose an image.".into());
+    }
+    let metadata =
+        std::fs::metadata(path).map_err(|error| format!("Couldn't read that image: {error}"))?;
+    if !metadata.is_file() {
+        return Err("Choose an image file.".into());
+    }
+    if metadata.len() > 1_048_576 {
+        return Err("Choose an image smaller than 1 MB.".into());
+    }
+    let bytes =
+        std::fs::read(path).map_err(|error| format!("Couldn't read that image: {error}"))?;
+    let svg = std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
+    if svg {
+        return svg_data_url(&bytes);
+    }
+    #[cfg(windows)]
+    {
+        raster_icon(&bytes)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = bytes;
+        Err("Choosing an icon image needs Windows.".into())
+    }
+}
+
+fn svg_data_url(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > 256 * 1024 {
+        return Err("Choose an SVG smaller than 256 KB.".into());
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "That SVG is not valid text.".to_string())?;
+    if !text.to_ascii_lowercase().contains("<svg") {
+        return Err("That file is not an SVG.".into());
+    }
+    use base64::Engine;
+    Ok(format!(
+        "data:image/svg+xml;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+#[cfg(windows)]
+fn windows_content_type(extension: &str) -> Option<String> {
+    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_CONTENTTYPE, AssocQueryStringW};
+    use windows::core::{PCWSTR, PWSTR};
+
+    let wide = crate::storage::wide(&format!(".{extension}"));
+    let name = PCWSTR(wide.as_ptr());
+    let mut chars = 0u32;
+    unsafe {
+        let _ = AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_CONTENTTYPE,
+            name,
+            PCWSTR::null(),
+            None,
+            &mut chars,
+        );
+    }
+    if chars == 0 || chars > 256 {
+        return None;
+    }
+    let mut buffer = vec![0u16; chars as usize];
+    let hr = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_CONTENTTYPE,
+            name,
+            PCWSTR::null(),
+            Some(PWSTR(buffer.as_mut_ptr())),
+            &mut chars,
+        )
+    };
+    if hr.is_err() {
+        return None;
+    }
+    let mime = crate::storage::from_wide(&buffer)
+        .trim()
+        .to_ascii_lowercase();
+    if mime.contains('/') { Some(mime) } else { None }
+}
+
+#[cfg(windows)]
+fn raster_icon(bytes: &[u8]) -> Result<String, String> {
+    use image::GenericImageView;
+    use image::imageops::FilterType;
+
+    let image = image::load_from_memory(bytes)
+        .map_err(|_| "Choose a PNG, JPEG, WebP, GIF, BMP, ICO, or SVG.".to_string())?;
+    let (width, height) = image.dimensions();
+    let image = if width > 256 || height > 256 {
+        image.resize(256, 256, FilterType::Lanczos3)
+    } else {
+        image
+    };
+    let rgba = image.into_rgba8();
+    let png = encode_rgba(rgba.width(), rgba.height(), rgba.as_raw())
+        .ok_or_else(|| "Couldn't prepare that image.".to_string())?;
+    if png.len() > 300_000 {
+        return Err("That image is too large to keep as an icon.".into());
+    }
+    Ok(data_url(&png))
+}
+
+#[cfg(windows)]
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn text_files_have_a_mime_type() {
+        let mime = super::content_type("txt").expect("txt");
+        assert!(mime.contains('/'), "{mime}");
+        assert_eq!(super::content_type(".TXT"), Some(mime));
+        assert_eq!(super::content_type(""), None);
+    }
 }

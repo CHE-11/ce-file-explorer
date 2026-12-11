@@ -51,6 +51,7 @@ import {
   type ExplorerState,
 } from "../lib/explorer-store";
 import { expandPath, knownFolders, onFoldersChanged, statPath, watchFolders } from "../lib/fs-client";
+import { publishIconOverrides } from "../lib/icon-overrides";
 import { primeIcons } from "../lib/icons";
 import { messageOf } from "../lib/message";
 import { isArchiveVirtualPath, pathKey } from "../lib/paths";
@@ -107,6 +108,7 @@ export function ExplorerPage() {
           explorer = { ...explorer, hiddenColumns: session.hiddenColumns };
           void saveExplorerSettings(explorer).catch(() => undefined);
         }
+        publishIconOverrides(explorer.iconOverrides);
         let state = initialState(session, explorer, home);
         for (const request of launched) {
           const folder = await openedFolder(request.folder);
@@ -160,6 +162,10 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
   const previewStart = useRef(state.session.previewWidth);
   const contextValue = useMemo(() => ({ state, dispatch }), [state]);
   const { session, settings } = state;
+
+  useEffect(() => {
+    publishIconOverrides(settings.iconOverrides);
+  }, [settings.iconOverrides]);
 
   useEffect(() => {
     // Extra windows open a copy. Writing it back would replace the main window's tabs.

@@ -121,6 +121,12 @@ export type IconResult = {
   data: string | null;
 };
 
+/** The MIME type Windows associates with an extension. */
+export type ContentTypeResult = {
+  extension: string;
+  mime: string | null;
+};
+
 export type TextPreview = {
   text: string;
   truncated: boolean;

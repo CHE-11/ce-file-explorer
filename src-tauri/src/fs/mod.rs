@@ -279,6 +279,18 @@ pub async fn fs_icons(keys: Vec<String>) -> Result<Vec<icons::IconResult>, Strin
 }
 
 #[tauri::command]
+pub async fn fs_content_types(
+    extensions: Vec<String>,
+) -> Result<Vec<icons::ContentTypeResult>, String> {
+    blocking(move || Ok(icons::content_types(&extensions))).await
+}
+
+#[tauri::command]
+pub async fn fs_icon_image(path: String) -> Result<String, String> {
+    blocking(move || icons::custom_icon(&path)).await
+}
+
+#[tauri::command]
 pub async fn fs_thumbnail(path: String, size: u32) -> Result<Option<String>, String> {
     blocking(move || Ok(icons::thumbnail(&path, size))).await
 }

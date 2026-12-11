@@ -53,6 +53,26 @@ export type ContextMenuMode = "file" | "folder" | "multiple" | "sidebar";
 /** One right-click menu per mode. An empty list keeps that built-in menu. */
 export type ContextMenus = Record<ContextMenuMode, ContextMenuEntry[]>;
 
+/** `extension` matches the file's extension. `mime` matches the MIME type Windows associates with it. */
+export type IconOverrideMatch = "extension" | "mime";
+
+/** `system` uses a Windows icon. `upload` uses an image the user chose. */
+export type IconOverrideSource = "system" | "upload";
+
+/** One replacement for the icon of a file type. */
+export type IconOverride = {
+  id: string;
+  match: IconOverrideMatch;
+  /** An extension without a dot, or a MIME type such as `image/png`. */
+  value: string;
+  source: IconOverrideSource;
+  /**
+   * System: an extension (`pdf`) or a file path whose Windows icon to use.
+   * Upload: a `data:image/...` URL of the chosen image.
+   */
+  icon: string;
+};
+
 /** The `explorer` section of `ce-file-explorer.json`. */
 export type ExplorerSettings = {
   favoriteGroups: FavoriteGroup[];
@@ -87,6 +107,11 @@ export type ExplorerSettings = {
   renamePresets?: RenamePreset[];
   /** Use the in-app transfer queue and conflict resolver instead of Windows shell progress. */
   inAppTransfers?: boolean;
+  /**
+   * Replacements for the Windows icon of a file type.
+   * Omitted on an older file, which keeps the Windows icons.
+   */
+  iconOverrides?: IconOverride[];
 };
 
 /** Whether this copy opens folders and drives for the current Windows account. */

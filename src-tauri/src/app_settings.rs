@@ -264,6 +264,34 @@ impl Default for RenamePreset {
     }
 }
 
+/// One replacement for the Windows icon of a file type.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct IconOverride {
+    pub id: String,
+    /// `extension` or `mime`.
+    #[serde(rename = "match")]
+    pub kind: String,
+    /// An extension without a dot, or a MIME type such as `image/png`.
+    pub value: String,
+    /// `system` uses a Windows icon. `upload` uses an image stored as a data URL.
+    pub source: String,
+    /// A Windows extension or file path, or a `data:image/...` URL.
+    pub icon: String,
+}
+
+impl Default for IconOverride {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            kind: String::new(),
+            value: String::new(),
+            source: String::new(),
+            icon: String::new(),
+        }
+    }
+}
+
 /// The `explorer` section of the settings file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -304,6 +332,9 @@ pub struct ExplorerFile {
     /// Use the in-app transfer queue and conflict resolver.
     #[serde(default = "default_in_app_transfers")]
     pub in_app_transfers: bool,
+    /// Replacements for the Windows icon of a file type. An older file omits this and keeps those icons.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub icon_overrides: Vec<IconOverride>,
 }
 
 /// Right-click menus keyed by what was right-clicked.
@@ -637,6 +668,7 @@ impl Default for ExplorerFile {
             hidden_columns: None,
             rename_presets: Vec::new(),
             in_app_transfers: true,
+            icon_overrides: Vec::new(),
         }
     }
 }
@@ -739,7 +771,122 @@ impl ExplorerFile {
         }
         self.rename_presets
             .retain(|preset| !preset.id.is_empty() && !preset.name.is_empty());
+        normalize_icon_overrides(&mut self.icon_overrides);
     }
+}
+
+const MAX_ICON_OVERRIDES: usize = 40;
+const MAX_ICON_CHARS: usize = 400_000;
+
+fn normalize_icon_overrides(overrides: &mut Vec<IconOverride>) {
+    overrides.truncate(MAX_ICON_OVERRIDES);
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_keys = std::collections::HashSet::new();
+    let mut next_id = 0u32;
+    overrides.retain_mut(|entry| {
+        entry.id = entry.id.trim().to_string();
+        if entry.id.is_empty() || !seen_ids.insert(entry.id.clone()) {
+            loop {
+                entry.id = format!("icon-{next_id}");
+                next_id += 1;
+                if seen_ids.insert(entry.id.clone()) {
+                    break;
+                }
+            }
+        }
+        entry.kind = normalize_icon_match(&entry.kind);
+        entry.source = normalize_icon_source(&entry.source);
+        if entry.kind.is_empty() || entry.source.is_empty() {
+            return false;
+        }
+        entry.value = normalize_icon_value(&entry.kind, &entry.value);
+        if entry.value.is_empty() {
+            return false;
+        }
+        entry.icon = normalize_icon_target(&entry.source, &entry.icon);
+        seen_keys.insert(format!("{}:{}", entry.kind, entry.value))
+    });
+}
+
+fn normalize_icon_match(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "extension" | "ext" => "extension".into(),
+        "mime" | "mimetype" | "content-type" | "contenttype" => "mime".into(),
+        _ => String::new(),
+    }
+}
+
+fn normalize_icon_source(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "system" | "windows" => "system".into(),
+        "upload" | "file" | "image" => "upload".into(),
+        _ => String::new(),
+    }
+}
+
+fn normalize_icon_value(kind: &str, value: &str) -> String {
+    let value = value.trim().to_ascii_lowercase();
+    if kind == "extension" {
+        return normalize_extension_token(&value);
+    }
+    if is_mime_type(&value) {
+        value
+    } else {
+        String::new()
+    }
+}
+
+fn normalize_extension_token(value: &str) -> String {
+    let value = value.trim().trim_start_matches('.');
+    if value.is_empty()
+        || value.len() > 32
+        || !value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '+')
+    {
+        return String::new();
+    }
+    value.to_string()
+}
+
+fn is_mime_type(value: &str) -> bool {
+    let Some((left, right)) = value.split_once('/') else {
+        return false;
+    };
+    !left.is_empty()
+        && !right.is_empty()
+        && !right.contains('/')
+        && value.len() <= 127
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '+' | '-' | '_'))
+}
+
+fn normalize_icon_target(source: &str, icon: &str) -> String {
+    let icon = icon.trim();
+    if source == "upload" {
+        if icon.starts_with("data:image/")
+            && icon.len() <= MAX_ICON_CHARS
+            && !icon.contains(['\n', '\r', '\0'])
+        {
+            return icon.to_string();
+        }
+        return String::new();
+    }
+    if icon.is_empty() {
+        return String::new();
+    }
+    if looks_like_path(icon) {
+        if icon.len() <= 1024 && !icon.contains(['\n', '\r', '\0']) {
+            return icon.to_string();
+        }
+        return String::new();
+    }
+    normalize_extension_token(&icon.to_ascii_lowercase())
+}
+
+fn looks_like_path(value: &str) -> bool {
+    value.contains(['\\', '/']) || (value.len() >= 2 && value.as_bytes()[1] == b':')
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1582,8 +1729,8 @@ fn folder_plan(previous: &str, next: &str, destination_exists: bool) -> FolderPl
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_ZOOM, ExplorerFile, FavoriteGroup, FavoriteItem, FolderPlan, PortableFile,
-        clamp_zoom, folder_plan, normalize_folder, same_folder, write_portable_file,
+        DEFAULT_ZOOM, ExplorerFile, FavoriteGroup, FavoriteItem, FolderPlan, IconOverride,
+        PortableFile, clamp_zoom, folder_plan, normalize_folder, same_folder, write_portable_file,
     };
 
     fn temp_folder(label: &str) -> std::path::PathBuf {
@@ -2079,5 +2226,66 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn an_older_file_without_icon_overrides_keeps_windows_icons() {
+        let mut file: ExplorerFile = serde_json::from_str(r#"{"showHidden":true}"#).unwrap();
+        file.normalize();
+        assert!(file.icon_overrides.is_empty());
+        let raw = serde_json::to_string(&ExplorerFile::default()).unwrap();
+        assert!(!raw.contains("iconOverrides"));
+
+        let mut next = ExplorerFile::default();
+        next.icon_overrides.push(IconOverride {
+            id: String::new(),
+            kind: "EXT".into(),
+            value: ".TSX".into(),
+            source: "system".into(),
+            icon: ".TS".into(),
+        });
+        next.icon_overrides.push(IconOverride {
+            id: "dup".into(),
+            kind: "extension".into(),
+            value: "tsx".into(),
+            source: "system".into(),
+            icon: "js".into(),
+        });
+        next.icon_overrides.push(IconOverride {
+            id: "mime".into(),
+            kind: "mime".into(),
+            value: " Image/PNG ".into(),
+            source: "file".into(),
+            icon: "data:image/png;base64,aaaa".into(),
+        });
+        next.icon_overrides.push(IconOverride {
+            id: "program".into(),
+            kind: "extension".into(),
+            value: "md".into(),
+            source: "windows".into(),
+            icon: r"  C:\Windows\notepad.exe  ".into(),
+        });
+        next.icon_overrides.push(IconOverride {
+            id: "bad".into(),
+            kind: "size".into(),
+            value: "png".into(),
+            source: "system".into(),
+            icon: "png".into(),
+        });
+        next.normalize();
+        assert_eq!(next.icon_overrides.len(), 3);
+        assert_eq!(next.icon_overrides[0].kind, "extension");
+        assert_eq!(next.icon_overrides[0].value, "tsx");
+        assert_eq!(next.icon_overrides[0].source, "system");
+        assert_eq!(next.icon_overrides[0].icon, "ts");
+        assert!(!next.icon_overrides[0].id.is_empty());
+        assert_eq!(next.icon_overrides[1].value, "image/png");
+        assert_eq!(next.icon_overrides[1].source, "upload");
+        assert_eq!(next.icon_overrides[1].icon, "data:image/png;base64,aaaa");
+        assert_eq!(next.icon_overrides[2].icon, r"C:\Windows\notepad.exe");
+
+        let again: ExplorerFile =
+            serde_json::from_str(&serde_json::to_string(&next).unwrap()).unwrap();
+        assert_eq!(again.icon_overrides, next.icon_overrides);
     }
 }

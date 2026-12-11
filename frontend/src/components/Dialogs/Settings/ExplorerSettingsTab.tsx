@@ -2,6 +2,7 @@ import type { ExplorerSettings, ExplorerView, PreviewPlacement } from "../../../
 import { SETTING_SELECT, SettingGroup, SettingRow } from "../../SettingRow";
 import { Switch } from "../../Switch";
 import { VIEW_CHOICES } from "../../../lib/views";
+import { FileIconSettings } from "./FileIconSettings";
 
 type ExplorerSettingsTabProps = {
   busy: boolean;
@@ -109,6 +110,8 @@ export function ExplorerSettingsTab({ busy, settings, onChange }: ExplorerSettin
           />
         </SettingRow>
       </SettingGroup>
+
+      <FileIconSettings busy={busy} overrides={settings.iconOverrides ?? []} onChange={(iconOverrides) => set("iconOverrides", iconOverrides)} />
 
       <SettingGroup id="explorer-settings-tabs" title="Tabs">
         <SettingRow id="explorer-settings-close-tab-double-click" title="Double-click a tab to close" description="Closes the tab. The last tab in a pane stays open. Middle-click and Ctrl+W still close a tab.">

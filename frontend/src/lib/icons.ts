@@ -4,6 +4,11 @@ import { loadIcons, loadThumbnail } from "./fs-client";
 
 /** File types whose icon lives in the file itself, so the key is the full path. */
 const OWN_ICON = new Set(["exe", "ico", "lnk", "url", "cpl", "msc", "scr", "appref-ms"]);
+
+/** True when this extension's icon is the file itself, such as an exe or a shortcut. */
+export function iconFollowsFile(extension: string) {
+  return OWN_ICON.has(extension.toLowerCase());
+}
 /** Explorer sets this on a folder that has its own icon (desktop.ini). */
 const READONLY = 0x1;
 /** Enough private icons (executables, custom folders) to warm a normal directory without a storm of shell calls. */

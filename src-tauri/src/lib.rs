@@ -673,6 +673,8 @@ pub fn run() {
             fs::fs_templates_dir,
             fs::fs_watch,
             fs::fs_icons,
+            fs::fs_content_types,
+            fs::fs_icon_image,
             fs::fs_thumbnail,
             fs::fs_read_text,
             fs::fs_file_details,

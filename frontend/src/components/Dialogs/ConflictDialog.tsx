@@ -5,7 +5,7 @@ import { IMAGE_EXTENSIONS } from "../../lib/entries";
 import { useExplorer } from "../../lib/explorer-store";
 import { formatBytes, formatDateTime } from "../../lib/format";
 import { onTransferConflict, resolveTransferConflict } from "../../lib/fs-client";
-import { iconKey, useIcon, useThumbnail } from "../../lib/icons";
+import { iconKey, useThumbnail } from "../../lib/icons";
 import { nameOf } from "../../lib/paths";
 import { Button } from "../Button";
 import { Dialog } from "./Dialog";
@@ -30,7 +30,6 @@ function ConflictCard({
   const ext = name.includes(".") ? name.split(".").pop()?.toLowerCase() ?? "" : "";
   const key = iconKey({ isDir: false, extension: ext, path });
   const thumb = useThumbnail(IMAGE_EXTENSIONS.has(ext) ? path : null, 128, modified);
-  const icon = useIcon(key);
 
   return (
     <div id={`${idPrefix}-card`} className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3">
@@ -47,10 +46,8 @@ function ConflictCard({
       <div id={`${idPrefix}-preview`} className="flex h-24 items-center justify-center overflow-hidden rounded-md border border-zinc-800/80 bg-zinc-900/50">
         {thumb ? (
           <img id={`${idPrefix}-thumb`} src={thumb} alt={name} className="max-h-full max-w-full object-contain" />
-        ) : icon ? (
-          <img id={`${idPrefix}-icon`} src={icon} alt="" className="size-10 object-contain" />
         ) : (
-          <FileIcon id={`${idPrefix}-glyph`} iconKey={key} isDir={false} className="size-10" />
+          <FileIcon id={`${idPrefix}-glyph`} iconKey={key} extension={ext} isDir={false} className="size-10" />
         )}
       </div>
       <p id={`${idPrefix}-name`} title={path} className="truncate text-xs font-medium text-zinc-100">

@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { RemoveResult } from "../../../types/storage";
 import type {
   ClipboardFiles,
+  ContentTypeResult,
   DirListing,
   DragOutResult,
   FileDetails,
@@ -137,6 +138,16 @@ export function onFoldersChanged(handler: (folders: string[]) => void) {
 
 export function loadIcons(keys: string[]) {
   return invoke<IconResult[]>("fs_icons", { keys });
+}
+
+/** MIME types Windows associates with these extensions. */
+export function loadContentTypes(extensions: string[]) {
+  return invoke<ContentTypeResult[]>("fs_content_types", { extensions });
+}
+
+/** A chosen image, resized to a PNG or SVG data URL that can be stored in settings. */
+export function loadCustomIcon(path: string) {
+  return invoke<string>("fs_icon_image", { path });
 }
 
 export function loadThumbnail(path: string, size: number) {
