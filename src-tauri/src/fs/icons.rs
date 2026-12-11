@@ -294,10 +294,12 @@ fn hbitmap_to_png(
 
 #[cfg(windows)]
 fn encode_rgba(width: u32, height: u32, pixels: &[u8]) -> Option<Vec<u8>> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::ImageEncoder;
 
     let mut output = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new(&mut output);
+    // Icons are tiny. Fast compression keeps a directory of new file types from stalling on deflate.
+    let encoder = PngEncoder::new_with_quality(&mut output, CompressionType::Fast, FilterType::NoFilter);
     encoder
         .write_image(pixels, width, height, image::ExtendedColorType::Rgba8)
         .ok()?;

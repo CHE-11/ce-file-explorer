@@ -51,6 +51,7 @@ import {
   type ExplorerState,
 } from "../lib/explorer-store";
 import { expandPath, knownFolders, onFoldersChanged, statPath, watchFolders } from "../lib/fs-client";
+import { primeIcons } from "../lib/icons";
 import { messageOf } from "../lib/message";
 import { isArchiveVirtualPath, pathKey } from "../lib/paths";
 import { modifierKeys } from "../lib/shell-client";
@@ -80,6 +81,7 @@ export function ExplorerPage() {
 
   useEffect(() => {
     document.title = TITLE;
+    primeIcons();
     let cancelled = false;
     void (async () => {
       try {

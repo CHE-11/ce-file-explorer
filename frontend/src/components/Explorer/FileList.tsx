@@ -341,7 +341,7 @@ export function FileList(props: FileListProps) {
                             {tall ? (
                               <RowThumb id={`${cellId}-thumb`} entry={entry} size={Math.max(variant.thumbRow, rowHeight) - 8} />
                             ) : layout.showIcon ? (
-                              <FileIcon id={`${cellId}-icon`} iconKey={iconKey(entry)} isDir={entry.isDir} style={{ width: layout.iconSize, height: layout.iconSize }} />
+                              <FileIcon id={`${cellId}-icon`} iconKey={iconKey(entry)} extension={entry.extension} isDir={entry.isDir} style={{ width: layout.iconSize, height: layout.iconSize }} />
                             ) : null}
                             {renaming === entry.path ? (
                               <InlineRename
@@ -433,7 +433,7 @@ function RowThumb({ id, entry, size }: { id: string; entry: FsEntry; size: numbe
       {thumbnail ? (
         <img id={`${id}-image`} src={thumbnail} alt="" draggable={false} className="max-h-full max-w-full rounded-sm object-contain" />
       ) : (
-        <FileIcon id={`${id}-icon`} iconKey={iconKey(entry)} isDir={entry.isDir} style={{ width: size * 0.75, height: size * 0.75 }} />
+        <FileIcon id={`${id}-icon`} iconKey={iconKey(entry)} extension={entry.extension} isDir={entry.isDir} style={{ width: size * 0.75, height: size * 0.75 }} />
       )}
     </span>
   );

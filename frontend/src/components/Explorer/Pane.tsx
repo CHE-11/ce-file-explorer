@@ -9,7 +9,7 @@ import { useExplorerActions } from "../../lib/explorer-actions";
 import { PREVIEW_HEIGHT, activeTab, emptyTabData, previewBelow, tabLabel, useExplorer } from "../../lib/explorer-store";
 import { formatBytes, plural } from "../../lib/format";
 import { listDir, listDirFlat } from "../../lib/fs-client";
-import { iconKey } from "../../lib/icons";
+import { iconKey, prepareListingIcons } from "../../lib/icons";
 import { messageOf } from "../../lib/message";
 import { isArchiveVirtualPath, parentPath, pathKey, splitArchivePath } from "../../lib/paths";
 import { storageMeasure } from "../../lib/storage-client";
@@ -160,7 +160,11 @@ export function Pane({ index }: { index: number }) {
     dispatch({ type: "loading", tabId: tab.id });
     const loader = virtual ? listArchive(virtual.archive, virtual.inner) : isFlat ? listDirFlat(path) : listDir(path);
     void loader
-      .then((listing) => {
+      .then(async (listing) => {
+        if (!live) {
+          return;
+        }
+        await prepareListingIcons(listing.entries);
         if (live) {
           dispatch({ type: "loaded", tabId: tab.id, listing });
         }

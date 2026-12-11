@@ -422,7 +422,7 @@ function PreviewCell({
     case "name":
       return (
         <div id={id} className={cn("flex h-full min-w-0 items-center gap-1.5 px-2", alignClass)}>
-          {showIcon ? <FileIcon id={`${id}-icon`} iconKey={iconKey(entry)} isDir={entry.isDir} style={{ width: iconSize, height: iconSize }} /> : null}
+          {showIcon ? <FileIcon id={`${id}-icon`} iconKey={iconKey(entry)} extension={entry.extension} isDir={entry.isDir} style={{ width: iconSize, height: iconSize }} /> : null}
           <span id={`${id}-text`} className="min-w-0 truncate" title={entry.name}>
             {displayName(entry, showExtensions)}
           </span>

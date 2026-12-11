@@ -5,7 +5,7 @@ import type { FsEntry } from "../../../../types/explorer";
 import { cn } from "../../lib/cn";
 import { displayName, THUMBNAIL_EXTENSIONS } from "../../lib/entries";
 import { formatBytes, pathId } from "../../lib/format";
-import { iconKey, useIcon, useThumbnail } from "../../lib/icons";
+import { iconKey, shellFallback, useIcon, useThumbnail } from "../../lib/icons";
 import { MarqueeBox, useMarqueeSelect, type MarqueeRect } from "../../lib/marquee";
 import { pathKey } from "../../lib/paths";
 import { FileIcon } from "./FileIcon";
@@ -143,7 +143,9 @@ function Tile({
   const wantsThumb = !entry.isDir && !entry.cloudOnly && THUMBNAIL_EXTENSIONS.has(entry.extension);
   const thumbnail = useThumbnail(wantsThumb ? entry.path : null, THUMB_SIZE * 2, entry.modified);
   const key = iconKey(entry);
-  const icon = useIcon(key);
+  const exact = useIcon(key);
+  const generic = useIcon(shellFallback(key, entry.isDir, entry.extension));
+  const icon = exact ?? generic;
   return (
     <div
       id={id}
@@ -176,7 +178,7 @@ function Tile({
         ) : icon ? (
           <img id={`${id}-icon`} src={icon} alt="" draggable={false} className="size-12 object-contain" />
         ) : (
-          <FileIcon id={`${id}-glyph`} iconKey={key} isDir={entry.isDir} className="size-12" />
+          <FileIcon id={`${id}-glyph`} iconKey={key} extension={entry.extension} isDir={entry.isDir} className="size-12" />
         )}
         {entry.cloudOnly ? <Cloud id={`${id}-cloud`} className="absolute bottom-0 right-0 size-4 text-sky-400" aria-label="Online only" /> : null}
       </div>
