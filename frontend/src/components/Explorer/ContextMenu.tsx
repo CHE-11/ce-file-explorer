@@ -485,6 +485,11 @@ function buildItems(
     }
 
     items.push(separator("tools-sep"));
+    if (single && menu.source === "pane" && !place && !isArchiveVirtualPath(single)) {
+      const target = single;
+      items.push(item("create-shortcut", "Create Shortcut", () => void actions.createShortcutFor(pane, [target], "beside")));
+      items.push(item("create-shortcut-desktop", "Create Shortcut on Desktop", () => void actions.createShortcutFor(pane, [target], "desktop")));
+    }
     if (allFolders && !favorite) {
       if (paths.length === 1) {
         items.push(item("alias", "Create alias…", () => actions.startAlias(paths[0]), { icon: FolderSymlink }));
@@ -571,6 +576,10 @@ function buildItems(
   items.push(item("toggle-extensions", "Show file extensions", () => actions.toggleSetting("showExtensions"), { checked: settings.showExtensions }));
   items.push(item("toggle-sizes", "Show folder sizes", () => actions.toggleSetting("folderSizes"), { checked: settings.folderSizes }));
   items.push(separator("tools-sep"));
+  if (!isArchiveVirtualPath(folder) && !isPlacePath(folder)) {
+    items.push(item("create-shortcut", "Create Shortcut", () => void actions.createShortcutFor(pane, [folder], "inside")));
+    items.push(item("create-shortcut-desktop", "Create Shortcut on Desktop", () => void actions.createShortcutFor(pane, [folder], "desktop")));
+  }
   items.push(item("alias", "Create alias…", () => actions.startAlias(folder), { icon: FolderSymlink }));
   items.push(item("copy-path", "Copy path", () => void actions.copyText(folder, "path"), { icon: ClipboardCopy, shortcut: "Ctrl+Shift+C" }));
   items.push(item("copy-name", "Copy name", () => void actions.copyText(nameOf(folder), "name"), { icon: ClipboardCopy }));

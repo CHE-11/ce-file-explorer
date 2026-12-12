@@ -15,6 +15,7 @@ import {
   createShortcut,
   deletePaths,
   expandPath,
+  knownFolders,
   movePaths,
   renamePath,
   setClipboardFiles,
@@ -29,6 +30,7 @@ import {
   freeName,
   isArchiveFile,
   isArchiveVirtualPath,
+  isPlacePath,
   isRecycleBinPath,
   isThisPcPath,
   joinArchivePath,
@@ -64,6 +66,15 @@ function placeLocation(path: string): TabLocation | null {
     return { kind: "recycle-bin", path: "" };
   }
   return null;
+}
+
+/** A `.lnk` name based on the item. Drive roots drop the colon Windows rejects in names. */
+function shortcutFileName(path: string) {
+  const base = nameOf(path)
+    .replace(/[<>:"/\\|?*]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return `${base || "Shortcut"} - Shortcut`;
 }
 
 function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAction>) {
@@ -713,6 +724,77 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         dispatch({ type: "shortcut", pane: null });
         dispatch({ type: "expectSelect", tabId: tab.id, path: created, rename: false });
         refreshFolders([tab.path]);
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    /** Creates a `.lnk` for each path. `beside` puts it next to the item; otherwise it goes on the Desktop. `inside` puts it in that folder. */
+    async createShortcutFor(pane: number, paths: string[], destination: "beside" | "desktop" | "inside") {
+      const targets = paths.filter((path) => path && !isPlacePath(path) && !isArchiveVirtualPath(path));
+      if (targets.length === 0) {
+        notify("Select a file or folder to create a shortcut.", "error");
+        return;
+      }
+      try {
+        let desktop = "";
+        if (destination === "desktop") {
+          const folders = await knownFolders();
+          desktop = folders.find((folder) => folder.id === "desktop")?.path ?? "";
+          if (!desktop) {
+            desktop = await expandPath("%Desktop%");
+          }
+          if (!desktop || desktop.includes("%")) {
+            notify("Couldn't find the Desktop folder.", "error");
+            return;
+          }
+        }
+        const created: string[] = [];
+        const refresh = new Set<string>();
+        let lastDest = "";
+        for (const target of targets) {
+          const dest =
+            destination === "desktop" ? desktop : destination === "inside" ? target : (parentPath(target) ?? target);
+          lastDest = dest;
+          const path = await createShortcut(dest, shortcutFileName(target), target);
+          created.push(path);
+          refresh.add(dest);
+        }
+        refreshFolders([...refresh]);
+        const { tab } = paneAt(pane);
+        const last = created[created.length - 1];
+        if (last && tab.kind === "folder" && samePath(tab.path, lastDest)) {
+          dispatch({ type: "expectSelect", tabId: tab.id, path: last, rename: false });
+        }
+        if (created.length === 1) {
+          notify(destination === "desktop" ? "Created shortcut on Desktop" : "Created shortcut");
+        } else if (created.length > 1) {
+          notify(`Created ${created.length} shortcuts`);
+        }
+        if (created.length > 0) {
+          const opId = newId();
+          dispatch({
+            type: "recordOperation",
+            entry: {
+              id: opId,
+              timestamp: Date.now(),
+              label: created.length === 1 ? `Create ${nameOf(created[0])}` : `Create ${created.length} shortcuts`,
+              kind: "create",
+              paths: created,
+              isDir: false,
+            },
+            activity: {
+              id: newId(),
+              timestamp: Date.now(),
+              kind: "create",
+              title: created.length === 1 ? `Created ${nameOf(created[0])}` : `Created ${created.length} shortcuts`,
+              detail: lastDest,
+              status: "success",
+              folder: lastDest,
+              undoId: opId,
+            },
+          });
+        }
       } catch (error) {
         fail(error);
       }
