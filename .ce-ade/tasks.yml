@@ -3,7 +3,7 @@
 # These tasks are exposed to the agent as the tasks MCP.
 
 "Install Deps":
-  command: "pnpm install"
+  command: "pnpm install; exit $LASTEXITCODE"
   color: "#8fbce1"
   options:
     cwd: "${workspaceFolder}"

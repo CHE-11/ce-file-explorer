@@ -45,7 +45,7 @@ function formatElapsed(ms: number) {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-function etaText(progress: TransferProgress) {
+function etaText(progress: TransferProgress, averageSpeed: number) {
   if (progress.phase === "queued") {
     return "Waiting in queue";
   }
@@ -67,10 +67,11 @@ function etaText(progress: TransferProgress) {
     }
     return "Finished";
   }
-  if (progress.bytesPerSecond < 1024 || progress.bytesTotal <= progress.bytesDone) {
+  if (averageSpeed < 1024 || progress.bytesTotal <= progress.bytesDone) {
     return "";
   }
-  const seconds = (progress.bytesTotal - progress.bytesDone) / progress.bytesPerSecond;
+  const rawSeconds = (progress.bytesTotal - progress.bytesDone) / averageSpeed;
+  const seconds = Math.max(1, Math.round(rawSeconds / 5) * 5);
   if (seconds < 2) {
     return "A few seconds left";
   }
@@ -335,7 +336,8 @@ export function TransferPopup() {
   const isPaused = progress.phase === "paused" || progress.paused === true;
   const ratio = progress.bytesTotal > 0 ? progress.bytesDone / progress.bytesTotal : progress.fraction;
   const percent = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
-  const eta = etaText(progress);
+  const averageSpeed = primary.samples.reduce((total, sample) => total + sample, 0) / primary.samples.length;
+  const eta = etaText(progress, averageSpeed);
   const Icon = iconOf(progress);
 
   const toggleParallel = () => {
