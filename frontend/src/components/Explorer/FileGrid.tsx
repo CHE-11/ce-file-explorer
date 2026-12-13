@@ -58,7 +58,7 @@ export function FileGrid(props: FileViewProps) {
     if (focusIndex >= 0) {
       virtualizer.scrollToIndex(Math.floor(focusIndex / perRow), { align: "auto" });
     }
-  }, [focusIndex, perRow, virtualizer]);
+  }, [focusIndex, perRow, selected, virtualizer]);
 
   const marquee = useMarqueeSelect(viewRef, {
     hitTest: (rect) => tilesInRect(idPrefix, viewRef.current, entries, perRow, rect),

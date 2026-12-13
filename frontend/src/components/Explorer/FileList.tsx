@@ -152,7 +152,7 @@ export function FileList(props: FileListProps) {
     if (focusIndex >= 0) {
       virtualizer.scrollToIndex(focusIndex, { align: "auto" });
     }
-  }, [focusIndex, virtualizer]);
+  }, [focusIndex, selected, virtualizer]);
 
   const { onLayout } = props;
   useEffect(() => {
