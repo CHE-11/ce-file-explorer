@@ -88,7 +88,7 @@ impl Default for Live {
     }
 }
 
-struct Reporter {
+pub(crate) struct Reporter {
     app: AppHandle,
     id: u64,
     kind: String,
@@ -97,6 +97,73 @@ struct Reporter {
 }
 
 impl Reporter {
+    pub(crate) fn deletion(
+        app: AppHandle,
+        paths: &[String],
+        permanent: bool,
+    ) -> std::sync::Arc<Self> {
+        let dest = paths.first().cloned().unwrap_or_default();
+        let reporter = std::sync::Arc::new(Self {
+            app,
+            // Keep these jobs separate from the transfer queue's sequential IDs.
+            id: (1 << 48) + NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            kind: if permanent { "delete" } else { "recycle" }.into(),
+            dest: dest.clone(),
+            live: Mutex::new(Live::default()),
+        });
+        let phase = if permanent { "measuring" } else { "running" };
+        reporter.edit(phase, true, |live| live.current = dest);
+        reporter
+    }
+
+    pub(crate) fn count_deletions(&self, paths: impl Iterator<Item = String>) {
+        let mut stack: Vec<_> = paths.collect();
+        let mut total = stack.len() as u64;
+        stack.retain(|path| walk::stat(path).is_some_and(|e| e.is_dir() && !e.is_reparse()));
+        while let Some(folder) = stack.pop() {
+            if let Ok(entries) = walk::read_dir(&folder) {
+                total += entries.len() as u64;
+                for entry in entries {
+                    if entry.is_dir() && !entry.is_reparse() {
+                        stack.push(walk::join(&folder, &entry.name));
+                    }
+                }
+                self.edit("measuring", false, |live| {
+                    live.files_total = total;
+                    live.current = folder;
+                });
+            }
+        }
+        self.edit("running", true, |live| {
+            live.files_total = total;
+            live.current.clone_from(&self.dest);
+        });
+    }
+
+    pub(crate) fn deleted(&self, path: &std::path::Path) {
+        let progress = {
+            let mut live = lock(&self.live);
+            live.files_done += 1;
+            if live.last_emit.elapsed() < EMIT_EVERY {
+                return;
+            }
+            live.last_emit = Instant::now();
+            live.current = path.to_string_lossy().into_owned();
+            snapshot(self, "running", &live, false, false)
+        };
+        let _ = self.app.emit(EVENT, progress);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn recycle_sink(
+        self: &std::sync::Arc<Self>,
+    ) -> windows::Win32::UI::Shell::IFileOperationProgressSink {
+        TransferSink {
+            reporter: self.clone(),
+        }
+        .into()
+    }
+
     fn edit(&self, phase: &str, force: bool, change: impl FnOnce(&mut Live)) {
         let progress = {
             let mut live = lock(&self.live);
@@ -108,6 +175,23 @@ impl Reporter {
             snapshot(self, phase, &live, false, false)
         };
         let _ = self.app.emit(EVENT, progress);
+    }
+
+    pub(crate) fn finish_deletion(&self, result: &crate::storage::remove::RemoveResult) {
+        let mut live = lock(&self.live);
+        if result.recycled {
+            live.files_done = u64::from(result.removed);
+        }
+        if let Some(failure) = result.failed.first() {
+            live.current.clone_from(&failure.path);
+        } else {
+            live.current.clone_from(&self.dest);
+            live.files_total = live.files_done;
+        }
+        let mut event = snapshot(self, "done", &live, false, result.failed_count > 0);
+        event.error = result.failed.first().map(|failure| failure.reason.clone());
+        drop(live);
+        let _ = self.app.emit(EVENT, event);
     }
 
     fn emit_done(&self, aborted: bool, failed: bool, complete: bool) {
@@ -630,18 +714,21 @@ impl windows::Win32::UI::Shell::IFileOperationProgressSink_Impl for TransferSink
     fn PreDeleteItem(
         &self,
         _flags: u32,
-        _item: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
+        item: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
     ) -> windows::core::Result<()> {
-        self.stop_if_cancelled()
+        self.watch_item(item)
     }
 
     fn PostDeleteItem(
         &self,
         _flags: u32,
         _item: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
-        _result: windows::core::HRESULT,
+        result: windows::core::HRESULT,
         _created: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
     ) -> windows::core::Result<()> {
+        if self.reporter.kind == "recycle" && result.is_ok() {
+            self.reporter.edit("running", false, |live| live.files_done += 1);
+        }
         Ok(())
     }
 
@@ -797,7 +884,7 @@ impl windows::Win32::UI::Shell::IOperationsProgressDialog_Impl for TransferSink_
 #[cfg(windows)]
 impl TransferSink_Impl {
     fn stop_if_cancelled(&self) -> windows::core::Result<()> {
-        if CANCEL.load(Ordering::Relaxed) {
+        if self.reporter.kind != "recycle" && CANCEL.load(Ordering::Relaxed) {
             Err(windows::core::Error::new(
                 windows::core::HRESULT(0x8007_04C7u32 as i32),
                 "Cancelled",

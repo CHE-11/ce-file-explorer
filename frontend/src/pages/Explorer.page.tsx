@@ -23,7 +23,7 @@ import { ActivityLog } from "../components/Explorer/ActivityLog";
 import { ContextMenu } from "../components/Explorer/ContextMenu";
 import { DragLayer } from "../components/Explorer/DragLayer";
 import { DropBasket } from "../components/Explorer/DropBasket";
-import { TransferPopup } from "../components/Explorer/TransferPopup";
+import { ProgressPopup } from "../components/Explorer/ProgressPopup";
 import { NavSidebar } from "../components/Explorer/NavSidebar";
 import { focusPane, requestPaneFind } from "../components/Explorer/Pane";
 import { PaneGroup } from "../components/Explorer/PaneGroup";
@@ -369,7 +369,7 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
       <DragLayer />
       <DropBasket />
       <ActivityLog />
-      <TransferPopup />
+      <ProgressPopup />
       <QuickLookModal />
       <ConfirmDialog />
       <ConflictDialog />

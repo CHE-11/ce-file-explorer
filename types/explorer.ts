@@ -59,11 +59,11 @@ export type DragOutResult = {
 
 export type TransferPhase = "queued" | "measuring" | "running" | "paused" | "conflict" | "done";
 
-/** Copy, move, extract, or compress progress, including the write speed for the chart. */
+/** File operation progress. Removal jobs count items and have no byte rate. */
 export type TransferProgress = {
   id: number;
   phase: TransferPhase;
-  kind: "copy" | "move" | "extract" | "compress";
+  kind: "copy" | "move" | "extract" | "compress" | "delete" | "recycle";
   dest: string;
   current: string;
   filesDone: number;

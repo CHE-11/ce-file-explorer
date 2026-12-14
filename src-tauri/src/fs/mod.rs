@@ -191,13 +191,17 @@ pub async fn fs_delete(
 ) -> Result<RemoveResult, String> {
     let guard = crate::storage::commands::guard(&app);
     blocking(move || {
-        Ok(crate::storage::remove::remove(
+        let reporter = progress::Reporter::deletion(app, &paths, permanent);
+        let result = crate::storage::remove::remove(
             &paths,
             permanent,
             &guard,
             false,
             |_| 0,
-        ))
+            Some(&reporter),
+        );
+        reporter.finish_deletion(&result);
+        Ok(result)
     })
     .await
 }

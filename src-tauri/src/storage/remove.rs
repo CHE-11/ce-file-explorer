@@ -4,6 +4,8 @@
 use std::path::Path;
 
 use serde::Serialize;
+use crate::fs::progress::Reporter;
+type Progress<'a> = Option<&'a std::sync::Arc<Reporter>>;
 
 /// How many failures a result lists. The rest are only counted.
 const FAILURE_LIMIT: usize = 200;
@@ -181,6 +183,7 @@ pub fn remove(
     guard: &Guard,
     allow_system: bool,
     size_of: impl Fn(&str) -> u64 + Sync,
+    progress: Progress<'_>,
 ) -> RemoveResult {
     let mut result = RemoveResult {
         recycled: !permanent,
@@ -196,19 +199,32 @@ pub fn remove(
     }
 
     if permanent {
+        if let Some(reporter) = progress {
+            reporter.count_deletions(allowed.iter().map(|(path, _)| path.clone()));
+        }
         for (path, size) in allowed {
-            match delete_tree(Path::new(&path)) {
+            let mut outcome = delete_tree(Path::new(&path), progress);
+            // Retry the remaining tree as a unit, so thousands of locked files
+            // don't each incur their own backoff.
+            for delay in [50, 150, 400] {
+                if !matches!(&outcome, Err((_, e)) if matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145))) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                outcome = delete_tree(Path::new(&path), progress);
+            }
+            match outcome {
                 Ok(()) => {
                     result.removed += 1;
                     result.bytes += size;
                 }
-                Err(error) => {
+                Err((blocked, error)) => {
                     if exists(&path) {
                         if size > 0 {
                             let left = super::walk::measure(&path).0;
                             result.bytes += size.saturating_sub(left);
                         }
-                        result.fail(&path, describe(&error));
+                        result.fail(&path, format!("{} ({})", describe(&error), blocked.display()));
                     } else {
                         result.removed += 1;
                         result.bytes += size;
@@ -218,7 +234,13 @@ pub fn remove(
         }
     } else {
         let targets: Vec<String> = allowed.iter().map(|(path, _)| path.clone()).collect();
-        let batch_error = recycle(&targets).err();
+        let mut batch_error = recycle(&targets, progress).err();
+        for delay in [100, 400] {
+            let remaining: Vec<_> = targets.iter().filter(|p| exists(p)).cloned().collect();
+            if remaining.is_empty() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            batch_error = recycle(&remaining, progress).err();
+        }
         for (path, size) in allowed {
             if exists(&path) {
                 result.fail(
@@ -246,31 +268,42 @@ pub(crate) fn describe(error: &std::io::Error) -> String {
 
 /// Deletes everything it can under `path`, then `path` itself. A junction is
 /// removed as a link and the folder it points at is left alone.
-fn delete_tree(path: &Path) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
+fn delete_tree(path: &Path, progress: Progress<'_>) -> Result<(), (std::path::PathBuf, std::io::Error)> {
+    let here = |error| (path.to_owned(), error);
+    let meta = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        result => result.map_err(here)?,
+    };
     let reparse = is_reparse(&meta);
-    if meta.is_dir() && !reparse {
+    #[cfg(windows)]
+    let directory = {
+        use std::os::windows::fs::MetadataExt;
+        // Directory symlinks and pnpm junctions need RemoveDirectory too.
+        meta.file_attributes() & 0x10 != 0
+    };
+    #[cfg(not(windows))]
+    let directory = meta.is_dir();
+    if directory && !reparse {
         let mut first_error = None;
-        for entry in std::fs::read_dir(path)? {
-            match entry {
-                Ok(entry) => {
-                    if let Err(error) = delete_tree(&entry.path()) {
-                        first_error.get_or_insert(error);
-                    }
-                }
-                Err(error) => {
-                    first_error.get_or_insert(error);
-                }
+        for entry in std::fs::read_dir(path).map_err(here)? {
+            if let Err(error) = entry.map_err(here).and_then(|entry| delete_tree(&entry.path(), progress)) {
+                first_error.get_or_insert(error);
             }
         }
         if let Some(error) = first_error {
             return Err(error);
         }
-        retry_writable(path, || std::fs::remove_dir(path))
-    } else if meta.is_dir() {
-        std::fs::remove_dir(path)
-    } else {
-        retry_writable(path, || std::fs::remove_file(path))
+    }
+    let unlink = || if directory { std::fs::remove_dir(path) } else { std::fs::remove_file(path) };
+    // Never change permissions through a link.
+    let result = if reparse { unlink() } else { retry_writable(path, unlink) };
+    match result {
+        Ok(()) => {
+            if let Some(reporter) = progress { reporter.deleted(path); }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(here(e)),
     }
 }
 
@@ -290,7 +323,7 @@ fn retry_writable(path: &Path, remove: impl Fn() -> std::io::Result<()>) -> std:
         Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
             let meta = std::fs::symlink_metadata(path)?;
             let mut permissions = meta.permissions();
-            if permissions.readonly() {
+            if !is_reparse(&meta) && permissions.readonly() {
                 #[allow(clippy::permissions_set_readonly_false)]
                 permissions.set_readonly(false);
                 std::fs::set_permissions(path, permissions)?;
@@ -304,7 +337,7 @@ fn retry_writable(path: &Path, remove: impl Fn() -> std::io::Result<()>) -> std:
 }
 
 #[cfg(windows)]
-fn recycle(paths: &[String]) -> Result<(), String> {
+fn recycle(paths: &[String], progress: Progress<'_>) -> Result<(), String> {
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
     use windows::Win32::UI::Shell::{
         FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOFX_RECYCLEONDELETE,
@@ -339,15 +372,17 @@ fn recycle(paths: &[String]) -> Result<(), String> {
             }
         }
         if queued > 0 {
-            // Items that fail stay on disk, and the caller checks each one.
-            let _ = operation.PerformOperations();
+            let cookie = progress.and_then(|p| operation.Advise(&p.recycle_sink()).ok());
+            let result = operation.PerformOperations();
+            if let Some(cookie) = cookie { let _ = operation.Unadvise(cookie); }
+            result.map_err(|error| format!("Could not recycle: {error}"))?;
         }
         Ok(())
     })?
 }
 
 #[cfg(not(windows))]
-fn recycle(_paths: &[String]) -> Result<(), String> {
+fn recycle(_paths: &[String], _progress: Progress<'_>) -> Result<(), String> {
     Err("The Recycle Bin only works on Windows.".into())
 }
 
@@ -465,12 +500,32 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn retries_a_short_lived_lock_in_deep_node_modules() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("ce-lock-{}", std::process::id()));
+        let nested = root.join("node_modules").join("dependency/node_modules/".repeat(14));
+        std::fs::create_dir_all(&nested).unwrap();
+        let file = nested.join("addon.node");
+        std::fs::write(&file, b"test").unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(125));
+            drop(lock);
+        });
+        let result = remove(&[root.to_string_lossy().into_owned()], true, &guard(), false, |_| 0, None);
+        release.join().unwrap();
+        assert_eq!(result.removed, 1, "{result:?}");
+        assert!(!root.exists());
+    }
+
+    #[test]
     fn a_permanent_delete_removes_a_folder_and_counts_it() {
         let folder = std::env::temp_dir().join(format!("ce-storage-remove-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("inner")).unwrap();
         std::fs::write(folder.join("inner").join("a.bin"), vec![0u8; 100]).unwrap();
         let path = folder.to_string_lossy().to_string();
-        let result = remove(&[path], true, &guard(), false, |_| 100);
+        let result = remove(&[path], true, &guard(), false, |_| 100, None);
         assert_eq!(result.removed, 1);
         assert_eq!(result.bytes, 100);
         assert_eq!(result.failed_count, 0);
