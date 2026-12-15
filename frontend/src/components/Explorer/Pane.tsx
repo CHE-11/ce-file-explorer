@@ -12,6 +12,7 @@ import { listDir, listDirFlat } from "../../lib/fs-client";
 import { iconKey, prepareListingIcons } from "../../lib/icons";
 import { messageOf } from "../../lib/message";
 import { isArchiveVirtualPath, parentPath, pathKey, splitArchivePath } from "../../lib/paths";
+import { recursiveFind } from "../../lib/recursive-find";
 import { storageMeasure } from "../../lib/storage-client";
 import { DeepSearch } from "../Modules/DeepSearch/DeepSearch";
 import { RecycleBin } from "../Modules/RecycleBin/RecycleBin";
@@ -105,7 +106,7 @@ export function Pane({ index }: { index: number }) {
   const [findFor, setFindFor] = useState<string | null>(null);
   const [findFocus, setFindFocus] = useState(0);
   const findRef = useRef<HTMLInputElement>(null);
-  const findOpen = findFor === tab.id && tab.kind === "folder";
+  const findOpen = tab.kind === "folder" && (findFor === tab.id || !!data.filter);
   const [measuring, setMeasuring] = useState(false);
 
   useEffect(() => {
@@ -142,43 +143,51 @@ export function Pane({ index }: { index: number }) {
 
   const closeFind = () => {
     setFindFor(null);
-    if (data.filter) {
-      dispatch({ type: "filter", tabId: tab.id, filter: "" });
+    if (data.filter || data.recursiveFind) {
+      dispatch({ type: "filter", tabId: tab.id, filter: "", recursiveFind: false });
     }
     focusPane(index);
   };
 
   const loadKey = tab.kind === "folder" ? pathKey(tab.path) : "";
   const isFlat = tab.flatView === true && !isArchiveVirtualPath(tab.path);
+  const canRecurse = !isFlat && !isArchiveVirtualPath(tab.path);
+  const recursiveQuery = canRecurse && data.recursiveFind ? data.filter.trim() : "";
+  const searchHidden = !!recursiveQuery && settings.showHidden;
+  const searchSystem = !!recursiveQuery && settings.showSystem;
   useEffect(() => {
     if (tab.kind !== "folder" || !tab.path) {
       return;
     }
-    let live = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const path = tab.path;
     const virtual = splitArchivePath(path);
     dispatch({ type: "loading", tabId: tab.id });
-    const loader = virtual ? listArchive(virtual.archive, virtual.inner) : isFlat ? listDirFlat(path) : listDir(path);
-    void loader
-      .then(async (listing) => {
-        if (!live) {
-          return;
-        }
+    async function load() {
+      try {
+        const listing = recursiveQuery
+          ? await recursiveFind(path, recursiveQuery, searchHidden, searchSystem, signal)
+          : virtual ? await listArchive(virtual.archive, virtual.inner) : isFlat ? await listDirFlat(path) : await listDir(path);
+        if (signal.aborted) return;
         await prepareListingIcons(listing.entries);
-        if (live) {
+        if (!signal.aborted) {
           dispatch({ type: "loaded", tabId: tab.id, listing });
         }
-      })
-      .catch((error) => {
-        if (live) {
+      } catch (error) {
+        if (!signal.aborted) {
           dispatch({ type: "failed", tabId: tab.id, path, error: messageOf(error) });
         }
-      });
+      }
+    }
+    const timer = recursiveQuery ? window.setTimeout(load, 250) : undefined;
+    if (!recursiveQuery) void load();
     return () => {
-      live = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
     // Keyed on loadKey rather than tab.path: the listing may fix the path's case, and that must not reload.
-  }, [tab.id, tab.kind, loadKey, isFlat, data.version, dispatch]);
+  }, [tab.id, tab.kind, loadKey, isFlat, recursiveQuery, searchHidden, searchSystem, data.version, dispatch]);
 
   const listing = data.listing;
   useEffect(() => {
@@ -727,7 +736,7 @@ export function Pane({ index }: { index: number }) {
             id={`${idPrefix}-find-input`}
             ref={findRef}
             value={data.filter}
-            placeholder="Search this folder"
+            placeholder={canRecurse && data.recursiveFind ? "Search folder and subfolders" : "Search this folder"}
             spellCheck={false}
             autoCapitalize="off"
             onChange={(event) => dispatch({ type: "filter", tabId: tab.id, filter: event.target.value })}
@@ -740,8 +749,25 @@ export function Pane({ index }: { index: number }) {
             }}
             className="h-6 min-w-0 flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-600"
           />
+          {canRecurse ? (
+            <button
+              id={`${idPrefix}-find-recursive`}
+              type="button"
+              title="Include subfolders"
+              aria-pressed={data.recursiveFind}
+              onClick={() => {
+                dispatch({ type: "filter", tabId: tab.id, filter: data.filter, recursiveFind: !data.recursiveFind });
+                findRef.current?.focus();
+              }}
+              className={cn("flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs",
+                data.recursiveFind ? "bg-sky-900/60 text-sky-200" : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200")}
+            >
+              <FolderTree id={`${idPrefix}-find-recursive-icon`} className="size-3.5" aria-hidden="true" />
+              Subfolders
+            </button>
+          ) : null}
           <span id={`${idPrefix}-find-count`} className="shrink-0 text-xs text-zinc-500 tabular-nums">
-            {data.filter ? `${entries.length.toLocaleString()} found` : ""}
+            {recursiveQuery && data.loading ? "Searching…" : data.filter ? `${entries.length.toLocaleString()} found` : ""}
           </span>
           <button
             id={`${idPrefix}-find-close`}

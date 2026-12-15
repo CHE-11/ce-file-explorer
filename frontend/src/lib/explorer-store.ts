@@ -60,6 +60,7 @@ export type TabData = {
   focused: string | null;
   anchor: string | null;
   filter: string;
+  recursiveFind: boolean;
   renaming: string | null;
   /** Selected once the next listing arrives, such as the folder you came up from. */
   pendingSelect: string | null;
@@ -169,7 +170,7 @@ export type ExplorerAction =
   | { type: "failed"; tabId: string; path: string; error: string }
   | { type: "refresh"; folders?: string[] }
   | { type: "select"; tabId: string; selected: string[]; focused?: string | null; anchor?: string | null }
-  | { type: "filter"; tabId: string; filter: string }
+  | { type: "filter"; tabId: string; filter: string; recursiveFind?: boolean }
   | { type: "rename"; tabId: string; path: string | null }
   | { type: "expectSelect"; tabId: string; path: string; rename?: boolean }
   | { type: "sizes"; tabId: string; sizes: Record<string, number> }
@@ -221,6 +222,7 @@ export function emptyTabData(): TabData {
     focused: null,
     anchor: null,
     filter: "",
+    recursiveFind: false,
     renaming: null,
     pendingSelect: null,
     pendingRename: false,
@@ -541,6 +543,7 @@ function goTo(state: ExplorerState, paneIndex: number, location: TabLocation, pu
         anchor: null,
         renaming: null,
         filter: "",
+        recursiveFind: false,
         pendingSelect: select,
         pendingRename: rename,
       },
@@ -901,7 +904,11 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
         anchor: action.anchor === undefined ? data.anchor : action.anchor,
       }));
     case "filter":
-      return updateData(state, action.tabId, (data) => ({ ...data, filter: action.filter }));
+      return updateData(state, action.tabId, (data) => ({
+        ...data,
+        filter: action.filter,
+        recursiveFind: action.recursiveFind ?? data.recursiveFind,
+      }));
     case "rename":
       return updateData(state, action.tabId, (data) => ({ ...data, renaming: action.path }));
     case "expectSelect":
