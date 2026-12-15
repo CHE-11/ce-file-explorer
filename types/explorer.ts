@@ -15,12 +15,15 @@ export type FsEntry = {
   hidden: boolean;
   system: boolean;
   link: boolean;
+  linkKind?: "symlink" | "junction";
   cloudOnly: boolean;
   /** Lowercase, without the dot. Empty for folders. */
   extension: string;
   /** Relative subfolder path from the root folder in Flat View. */
   relativeDir?: string;
 };
+
+export type HardLinkPaths = string[];
 
 export type DirListing = {
   path: string;

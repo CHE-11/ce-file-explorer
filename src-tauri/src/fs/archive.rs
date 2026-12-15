@@ -286,6 +286,7 @@ pub fn list_archive(archive: &str, inner: &str) -> Result<DirListing, String> {
                 hidden: false,
                 system: false,
                 link: false,
+                link_kind: None,
                 cloud_only: false,
                 extension,
                 relative_dir: None,

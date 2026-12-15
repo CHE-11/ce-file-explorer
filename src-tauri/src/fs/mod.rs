@@ -69,6 +69,17 @@ pub async fn fs_list_dir(path: String) -> Result<list::DirListing, String> {
 }
 
 #[tauri::command]
+pub async fn fs_hard_links(paths: Vec<String>) -> Result<Vec<String>, String> {
+    blocking(move || {
+        Ok(paths
+            .into_iter()
+            .filter(|path| list::is_hard_link(path))
+            .collect())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn fs_list_dir_flat(
     path: String,
     max_entries: Option<usize>,

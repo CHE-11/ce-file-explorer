@@ -7,6 +7,7 @@ const ATTR_REPARSE: u32 = 0x400;
 pub struct RawEntry {
     pub name: String,
     pub attributes: u32,
+    pub reparse_tag: u32,
     pub size: u64,
     pub modified: u32,
     pub accessed: u32,
@@ -47,6 +48,7 @@ fn raw_entry(data: &windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW) -> Ra
     RawEntry {
         name: super::from_wide(&data.cFileName),
         attributes: data.dwFileAttributes,
+        reparse_tag: data.dwReserved0,
         size: (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow),
         modified: super::filetime_unix(data.ftLastWriteTime),
         accessed: super::filetime_unix(data.ftLastAccessTime),

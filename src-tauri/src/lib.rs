@@ -647,6 +647,7 @@ pub fn run() {
             preview_rename,
             apply_rename,
             fs::fs_list_dir,
+            fs::fs_hard_links,
             fs::fs_list_dir_flat,
             fs::fs_stat,
             fs::fs_known_folders,

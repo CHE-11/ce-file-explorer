@@ -33,6 +33,8 @@ pub struct FsEntry {
     pub hidden: bool,
     pub system: bool,
     pub link: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_kind: Option<&'static str>,
     pub cloud_only: bool,
     /// Lowercase, without the dot. Empty for folders.
     pub extension: String,
@@ -170,6 +172,33 @@ pub fn attribute_text(attributes: u32) -> String {
     .collect()
 }
 
+// Directory enumeration omits link counts. Query only files mounted in the view.
+#[cfg(windows)]
+pub fn is_hard_link(path: &str) -> bool {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,
+    };
+
+    let Ok(file) = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(walk::long_path(path))
+    else {
+        return false;
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.is_ok()
+        && info.dwFileAttributes & (ATTR_DIRECTORY | ATTR_REPARSE) == 0
+        && info.nNumberOfLinks > 1
+}
+
+#[cfg(not(windows))]
+pub fn is_hard_link(_path: &str) -> bool {
+    false
+}
+
 fn entry_of(folder: &str, raw: RawEntry) -> FsEntry {
     let is_dir = raw.is_dir();
     let extension = if is_dir {
@@ -188,6 +217,11 @@ fn entry_of(folder: &str, raw: RawEntry) -> FsEntry {
         hidden: raw.attributes & ATTR_HIDDEN != 0,
         system: raw.attributes & ATTR_SYSTEM != 0,
         link: raw.attributes & ATTR_REPARSE != 0,
+        link_kind: match (raw.is_reparse(), raw.reparse_tag) {
+            (true, 0xA000_000C) => Some("symlink"),
+            (true, 0xA000_0003) if is_dir => Some("junction"),
+            _ => None,
+        },
         cloud_only: raw.attributes & (ATTR_OFFLINE | ATTR_RECALL_ON_DATA_ACCESS) != 0,
         attributes: raw.attributes
             & (ATTR_READONLY
@@ -291,6 +325,7 @@ pub fn stat(path: &str) -> Result<FsEntry, String> {
             hidden: false,
             system: false,
             link: false,
+            link_kind: None,
             cloud_only: false,
             extension: String::new(),
             relative_dir: None,
@@ -412,6 +447,44 @@ fn known_folder_alias(_name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{attribute_text, expand_path, extension_of, normalize_path, parent_of};
+
+    #[test]
+    fn link_badges_distinguish_reparse_tags() {
+        let kind = |tag, attributes| {
+            let raw = super::RawEntry {
+                name: "item".into(),
+                attributes,
+                reparse_tag: tag,
+                size: 0,
+                modified: 0,
+                accessed: 0,
+                created: 0,
+            };
+            super::entry_of("folder", raw).link_kind
+        };
+        let file = super::ATTR_REPARSE;
+        let dir = file | super::ATTR_DIRECTORY;
+        assert_eq!(kind(0xA000_000C, file), Some("symlink"));
+        assert_eq!(kind(0xA000_000C, dir), Some("symlink"));
+        assert_eq!(kind(0xA000_0003, dir), Some("junction"));
+        assert_eq!(kind(0x9000_001A, file), None); // Cloud placeholder
+        assert_eq!(kind(0xA000_000C, 0), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn link_badges_follow_hard_link_count() {
+        let path = std::env::temp_dir().join(format!("ce-link-{}", std::process::id()));
+        let alias = path.with_extension("alias");
+        std::fs::File::create_new(&path).unwrap();
+        assert!(!super::is_hard_link(path.to_str().unwrap()));
+        std::fs::hard_link(&path, &alias).unwrap();
+        assert!(super::is_hard_link(path.to_str().unwrap()));
+        assert!(super::is_hard_link(alias.to_str().unwrap()));
+        std::fs::remove_file(alias).unwrap();
+        assert!(!super::is_hard_link(path.to_str().unwrap()));
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn percent_folders_expand() {

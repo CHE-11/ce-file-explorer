@@ -13,6 +13,7 @@ import { pathKey } from "../../lib/paths";
 import { listVariant, type ListVariant } from "../../lib/views";
 import { AgeCell } from "./AgeCell";
 import { FileIcon } from "./FileIcon";
+import { LinkBadge } from "./LinkBadge";
 import { InlineRename } from "./InlineRename";
 import { useNow, type FileViewProps } from "./view-props";
 
@@ -343,6 +344,7 @@ export function FileList(props: FileListProps) {
                             ) : layout.showIcon ? (
                               <FileIcon id={`${cellId}-icon`} iconKey={iconKey(entry)} extension={entry.extension} isDir={entry.isDir} style={{ width: layout.iconSize, height: layout.iconSize }} />
                             ) : null}
+                            <LinkBadge id={`${cellId}-link`} entry={entry} />
                             {renaming === entry.path ? (
                               <InlineRename
                                 id={`${cellId}-rename`}

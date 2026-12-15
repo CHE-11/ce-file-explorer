@@ -8,6 +8,7 @@ import type {
   DragOutResult,
   FileDetails,
   FsEntry,
+  HardLinkPaths,
   IconResult,
   ImageTransformRequest,
   ImageTransformResult,
@@ -17,6 +18,10 @@ import type {
   TransferConflict,
   TransferProgress,
 } from "../../../types/explorer";
+
+export function hardLinks(paths: string[]) {
+  return invoke<HardLinkPaths>("fs_hard_links", { paths });
+}
 
 export function listDir(path: string) {
   return invoke<DirListing>("fs_list_dir", { path });
