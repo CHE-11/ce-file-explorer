@@ -19,6 +19,7 @@ import {
   movePaths,
   renamePath,
   setClipboardFiles,
+  shortcutTarget,
   templatesDir,
   transformImages,
   writeNewFile,
@@ -166,6 +167,37 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
 
     activatePane(pane: number) {
       dispatch({ type: "activatePane", pane });
+    },
+
+    doubleClickEntry(pane: number, entry: Pick<FsEntry, "path" | "isDir">) {
+      const { path } = entry;
+      if (entry.isDir || isArchiveVirtualPath(path) || !path.toLowerCase().endsWith(".zip")) {
+        void actions.openEntry(pane, entry);
+        return;
+      }
+      dispatch({
+        type: "confirm",
+        request: {
+          title: "Open ZIP archive",
+          message: `View "${nameOf(path)}" without extracting it, or extract it to a new folder beside the ZIP and open that folder.`,
+          confirmLabel: "View",
+          destructive: false,
+          onConfirm: () => void actions.openEntry(pane, entry),
+          secondaryAction: {
+            label: "Extract Here",
+            onClick: async () => {
+              const { tab } = paneAt(pane);
+              const folder = folderOf(pane);
+              const result = await actions.extractSmart(pane, path, true);
+              const current = read().session.panes[pane];
+              const target = result && !result.aborted && result.created[0];
+              if (target && current?.activeTabId === tab.id && folderOf(pane) === folder) {
+                openFolder(pane, target);
+              }
+            },
+          },
+        },
+      });
     },
 
     async openEntry(pane: number, entry: Pick<FsEntry, "path" | "isDir">) {
@@ -688,6 +720,20 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
       dispatch({ type: "newItem", pane });
     },
 
+    async openShortcutLocation(pane: number, path: string) {
+      try {
+        const target = await shortcutTarget(path);
+        const folder = target.isDir ? target.path : parentPath(target.path);
+        if (!folder) {
+          notify("The shortcut has no containing folder.", "error");
+          return;
+        }
+        navigate(pane, { kind: "folder", path: folder }, target.isDir ? null : target.path);
+      } catch (error) {
+        fail(error);
+      }
+    },
+
     openShortcut(pane: number) {
       const { tab } = paneAt(pane);
       if (tab.kind !== "folder") {
@@ -1109,6 +1155,7 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
             },
           });
         }
+        return result;
       } catch (error) {
         fail(error);
       }

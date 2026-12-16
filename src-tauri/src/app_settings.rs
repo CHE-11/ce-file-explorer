@@ -355,6 +355,7 @@ const MAX_CONTEXT_MENU_ROWS: usize = 80;
 /// Built-in commands each menu can show. Mirrors `BUILTIN_COMMANDS` in `frontend/src/lib/context-menu.ts`.
 const FILE_BUILTINS: &[&str] = &[
     "open",
+    "open-shortcut-location",
     "quick-look",
     "open-with",
     "cut",

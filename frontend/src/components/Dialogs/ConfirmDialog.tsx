@@ -2,7 +2,7 @@ import { useExplorer } from "../../lib/explorer-store";
 import { Button } from "../Button";
 import { Dialog } from "./Dialog";
 
-/** Asks before a delete. Enter confirms and Escape cancels. */
+/** Escape dismisses the dialog without running either action. */
 export function ConfirmDialog() {
   const { state, dispatch } = useExplorer();
   const request = state.confirm;
@@ -17,7 +17,7 @@ export function ConfirmDialog() {
       title={request?.title ?? ""}
       open={request !== null}
       onClose={close}
-      onEnter={accept}
+      onEnter={request?.secondaryAction ? undefined : accept}
       panelClassName="max-w-md"
     >
       {request ? (
@@ -35,9 +35,21 @@ export function ConfirmDialog() {
             </ul>
           ) : null}
           <div id="confirm-actions" className="flex justify-end gap-2">
-            <Button id="confirm-cancel" variant="ghost" onClick={close}>
-              Cancel
-            </Button>
+            {request.secondaryAction ? (
+              <Button
+                id="confirm-secondary"
+                onClick={() => {
+                  close();
+                  request.secondaryAction?.onClick();
+                }}
+              >
+                {request.secondaryAction.label}
+              </Button>
+            ) : (
+              <Button id="confirm-cancel" variant="ghost" onClick={close}>
+                Cancel
+              </Button>
+            )}
             <Button id="confirm-accept" variant={request.destructive ? "destructive" : "primary"} autoFocus onClick={accept}>
               {request.confirmLabel}
             </Button>

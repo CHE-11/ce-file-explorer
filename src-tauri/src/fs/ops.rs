@@ -352,6 +352,39 @@ pub fn extract_media(_parent: &str, _url: &str, _audio: bool) -> Result<String, 
     Err("Extracting media only works on Windows.".into())
 }
 
+/// Read the filesystem target without executing the shortcut or its arguments.
+#[cfg(windows)]
+pub fn shortcut_target(path: &str) -> Result<super::list::FsEntry, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    if !path.to_ascii_lowercase().ends_with(".lnk") || !std::path::Path::new(path).is_file() {
+        return Err("Select an existing Windows shortcut.".into());
+    }
+    let script = r#"
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:CE_SHORTCUT_PATH)
+        [Console]::Write($link.TargetPath)
+    "#;
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("CE_SHORTCUT_PATH", path)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| format!("Couldn't read the shortcut. {error}"))?;
+    let target = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || !std::path::Path::new(target.as_ref()).is_absolute() {
+        return Err("The shortcut has no readable filesystem target.".into());
+    }
+    super::list::stat(&target)
+}
+
+#[cfg(not(windows))]
+pub fn shortcut_target(_path: &str) -> Result<super::list::FsEntry, String> {
+    Err("Shortcuts only work on Windows.".into())
+}
+
 /// Creates a `.lnk` shortcut in `parent` that points at `target`.
 #[cfg(windows)]
 pub fn create_shortcut(parent: &str, name: &str, target: &str) -> Result<String, String> {

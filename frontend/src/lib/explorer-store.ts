@@ -74,6 +74,7 @@ export type ConfirmRequest = {
   message: string;
   detail?: string[];
   confirmLabel: string;
+  secondaryAction?: { label: string; onClick: () => void };
   destructive: boolean;
   onConfirm: () => void;
 };

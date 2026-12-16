@@ -73,6 +73,7 @@ const ANY_ITEM: ContextMenuMode[] = ["file", "folder", "multiple", "sidebar"];
 /** Built-in commands the editor can show, hide, and reorder. The order and groups are the built-in menu. */
 export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "open", label: "Open", group: "Open", icon: FolderOpen, shortcut: "Enter", modes: ANY_ITEM },
+  { id: "open-shortcut-location", label: "Open Shortcut Location", group: "Open", icon: FolderSearch, modes: ["file"] },
   { id: "quick-look", label: "Quick Look", group: "Open", icon: Eye, shortcut: "Space", modes: ["file", "folder"] },
   { id: "open-tab", label: "Open in new tab", group: "Open", icon: PanelRight, shortcut: "Ctrl+Enter", modes: FOLDERS },
   { id: "open-other", label: "Open in other pane", group: "Open", icon: ArrowRightLeft, modes: FOLDERS },

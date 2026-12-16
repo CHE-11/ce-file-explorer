@@ -248,6 +248,11 @@ pub async fn fs_copy_as(source: String, parent: String, name: String) -> Result<
 }
 
 #[tauri::command]
+pub async fn fs_shortcut_target(path: String) -> Result<list::FsEntry, String> {
+    blocking(move || ops::shortcut_target(&path)).await
+}
+
+#[tauri::command]
 pub async fn fs_create_shortcut(
     parent: String,
     name: String,

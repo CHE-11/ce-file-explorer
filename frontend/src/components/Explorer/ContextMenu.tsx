@@ -347,6 +347,9 @@ function buildItems(
         { icon: FolderOpen, shortcut: "Enter" },
       ),
     );
+    if (single && menu.source === "pane" && !isDir(single) && !isArchiveVirtualPath(single) && /\.lnk$/i.test(single)) {
+      items.push(item("open-shortcut-location", "Open Shortcut Location", () => void actions.openShortcutLocation(pane, single), { icon: FolderSearch }));
+    }
     if (single && (singleFolder || place)) {
       const target = single;
       items.push(item("open-tab", "Open in new tab", () => actions.openInNewTab(pane, target), { icon: PanelRight, shortcut: "Ctrl+Enter" }));

@@ -124,6 +124,10 @@ export function copyAs(source: string, parent: string, name: string) {
   return invoke<string>("fs_copy_as", { source, parent, name });
 }
 
+export function shortcutTarget(path: string) {
+  return invoke<FsEntry>("fs_shortcut_target", { path });
+}
+
 export function createShortcut(parent: string, name: string, target: string) {
   return invoke<string>("fs_create_shortcut", { parent, name, target });
 }

@@ -595,7 +595,7 @@ export function Pane({ index }: { index: number }) {
     onKeyDown,
     onItemPointerDown,
     onItemClick,
-    onItemDoubleClick: (entry) => void actions.openEntry(index, entry),
+    onItemDoubleClick: (entry) => actions.doubleClickEntry(index, entry),
     onItemContextMenu,
     onBackgroundClick,
     onBackgroundContextMenu,

@@ -670,6 +670,7 @@ pub fn run() {
             fs::fs_download_url,
             fs::fs_extract_media,
             fs::fs_copy_as,
+            fs::fs_shortcut_target,
             fs::fs_create_shortcut,
             fs::fs_templates_dir,
             fs::fs_watch,
