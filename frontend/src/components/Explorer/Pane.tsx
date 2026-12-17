@@ -294,6 +294,11 @@ export function Pane({ index }: { index: number }) {
   };
 
   const onItemClick = (event: MouseEvent<HTMLElement>, entry: FsEntry) => {
+    if (event.button === 0 && event.ctrlKey && event.shiftKey && !event.altKey && !isArchiveVirtualPath(entry.path)) {
+      setSelection({ selected: [entry.path], focused: entry.path, anchor: entry.path });
+      dispatch({ type: "rename", tabId: tab.id, path: entry.path });
+      return;
+    }
     const ctrl = event.ctrlKey || event.metaKey;
     if (ctrl || event.shiftKey) {
       setSelection(clickSelection(entries, selection, entry.path, ctrl, event.shiftKey));
