@@ -10,6 +10,18 @@
   presentation:
     reveal: always
 
+"Run Dev Hidden":
+  command: "pnpm tauri dev"
+  detail: "Default for agent testing. Inspect the hidden app with ce-file-explorer MCP. Reuse either active dev task."
+  options:
+    env:
+      CE_FILE_EXPLORER_DEV_HIDDEN: "1"
+  presentation:
+    reveal: silent
+  isBackground: true
+  readyPattern: "Finished .*dev.* profile"
+  mcpServer: "ce-file-explorer"
+
 "Run Dev":
   command: "pnpm tauri dev"
   color: "#cef413"

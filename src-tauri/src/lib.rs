@@ -619,7 +619,9 @@ pub fn run() {
                 app.manage(Arc::new(dev_feedback::DevFeedback::disabled()));
             }
 
-            if let Some(window) = app.get_webview_window("main") {
+            let hidden = cfg!(debug_assertions)
+                && std::env::var("CE_FILE_EXPLORER_DEV_HIDDEN").as_deref() == Ok("1");
+            if !hidden && let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
             }
             Ok(())
