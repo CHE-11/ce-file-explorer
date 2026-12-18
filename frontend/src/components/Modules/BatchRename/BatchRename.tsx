@@ -44,7 +44,8 @@ const TOKENS = [
   { token: "{date}", title: "Modified date (YYYY-MM-DD)" },
   { token: "{datetime}", title: "Modified date and time" },
   { token: "{width}x{height}", title: "Image dimensions" },
-  { token: "{n}", title: "Sequential number" },
+  { token: "{n}", title: "Sequential number (1, 2, 3)" },
+  { token: "{nn}", title: "Sequential number, two digits (01, 02, 03)" },
   { token: "{ext}", title: "Original extension" },
 ];
 
@@ -60,12 +61,12 @@ export function BatchRename({ initialPaths = [], onApplied }: BatchRenameProps =
 
   const [paths, setPaths] = useState<string[]>(initialPaths);
   const [rootsOnly, setRootsOnly] = useState(initialPaths.length > 0);
-  const [kind, setKind] = useState<RenameKind>("prefix");
+  const [kind, setKind] = useState<RenameKind>("template");
   const [text, setText] = useState("");
   const [replacement, setReplacement] = useState("");
   const [start, setStart] = useState(1);
   const [pad, setPad] = useState(2);
-  const [caseMode, setCaseMode] = useState<CaseMode>("title");
+  const [caseMode, setCaseMode] = useState<CaseMode>("none");
   const [caseTarget, setCaseTarget] = useState<CaseTarget>("stem");
   const [caseInsensitive, setCaseInsensitive] = useState(true);
   const [selectedPresetId, setSelectedPresetId] = useState("");

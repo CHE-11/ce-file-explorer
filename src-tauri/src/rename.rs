@@ -344,19 +344,18 @@ fn expand_tokens(
     stem: &str,
     extension: &str,
     number: u32,
-    pad: usize,
+    _pad: usize,
 ) -> String {
     if !template.contains('{') {
         return template.to_string();
     }
-    let mut out = template.to_string();
-    let num_str = format!("{number:0pad$}");
-    out = out
+    let bare = number.to_string();
+    let mut out = template
         .replace("{stem}", stem)
         .replace("{name}", stem)
         .replace("{ext}", extension)
-        .replace("{n}", &num_str)
-        .replace("{num}", &num_str);
+        .replace("{num}", &bare);
+    out = replace_number_tokens(&out, number);
 
     if out.contains("{parent}") {
         let parent_name = path
@@ -402,6 +401,30 @@ fn expand_tokens(
         out = out.replace("{width}", &w).replace("{height}", &h);
     }
 
+    out
+}
+
+/// `{n}` is 1, `{nn}` is 01, `{nnn}` is 001. The count of n's is the width.
+fn replace_number_tokens(template: &str, number: u32) -> String {
+    let chars: Vec<char> = template.chars().collect();
+    let mut out = String::with_capacity(template.len());
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '{' {
+            let mut end = index + 1;
+            while end < chars.len() && chars[end] == 'n' {
+                end += 1;
+            }
+            if end > index + 1 && end < chars.len() && chars[end] == '}' {
+                let width = end - (index + 1);
+                out.push_str(&format!("{number:0width$}"));
+                index = end + 1;
+                continue;
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
     out
 }
 
@@ -749,7 +772,43 @@ mod tests {
         };
         let planned = planned_name_v2(&img, &plan, None, 4, 3);
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(planned.file_name().unwrap(), "SummerTrip_12x8_004.png");
+        assert_eq!(planned.file_name().unwrap(), "SummerTrip_12x8_4.png");
+    }
+
+    #[test]
+    fn number_tokens_are_bare_or_zero_padded() {
+        let path = Path::new(r"C:\Photos\Vacation.jpg");
+        let plan = |text: &str| RenamePlan {
+            paths: vec![],
+            kind: "template".into(),
+            text: text.into(),
+            replacement: String::new(),
+            start: 1,
+            pad: 3,
+            names: vec![],
+            roots_only: true,
+            case_mode: String::new(),
+            case_target: String::new(),
+            case_insensitive: false,
+        };
+        assert_eq!(
+            planned_name_v2(path, &plan("{stem}-{n}"), None, 1, 3)
+                .file_name()
+                .unwrap(),
+            "Vacation-1.jpg"
+        );
+        assert_eq!(
+            planned_name_v2(path, &plan("{stem}-{nn}"), None, 1, 3)
+                .file_name()
+                .unwrap(),
+            "Vacation-01.jpg"
+        );
+        assert_eq!(
+            planned_name_v2(path, &plan("{stem}-{nn}-{nnn}"), None, 12, 3)
+                .file_name()
+                .unwrap(),
+            "Vacation-12-012.jpg"
+        );
     }
 
     #[test]
