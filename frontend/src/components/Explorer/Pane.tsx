@@ -107,7 +107,8 @@ export function Pane({ index }: { index: number }) {
   const [findFocus, setFindFocus] = useState(0);
   const findRef = useRef<HTMLInputElement>(null);
   const findOpen = tab.kind === "folder" && (findFor === tab.id || !!data.filter);
-  const [measuring, setMeasuring] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const measuring = progress !== null;
 
   useEffect(() => {
     const onFind = (event: Event) => {
@@ -190,20 +191,28 @@ export function Pane({ index }: { index: number }) {
   }, [tab.id, tab.kind, loadKey, isFlat, recursiveQuery, searchHidden, searchSystem, data.version, dispatch]);
 
   const listing = data.listing;
+  const [request, setRequest] = useState<{ listing: typeof listing; paths: string[] } | null>(null);
+  useEffect(() => setRequest(null), [listing, tab.id]);
+
   useEffect(() => {
-    if (!settings.folderSizes || !listing || isArchiveVirtualPath(tab.path)) {
+    if (!listing || isArchiveVirtualPath(tab.path)) {
       return;
     }
-    const missing = listing.entries.filter((entry) => entry.isDir && data.sizes[pathKey(entry.path)] === undefined).map((entry) => entry.path);
-    if (missing.length === 0) {
+    // Manual scans refresh even cached sizes. Snapshot the rows so sorting by size
+    // as results arrive cannot change the queue.
+    const paths = request?.listing === listing ? request.paths : settings.folderSizes
+      ? listing.entries.filter((entry) => entry.isDir && data.sizes[pathKey(entry.path)] === undefined).map((entry) => entry.path)
+      : [];
+    if (paths.length === 0) {
       return;
     }
     let live = true;
-    setMeasuring(true);
+    setProgress({ done: 0, total: paths.length });
     void (async () => {
-      for (let start = 0; start < missing.length && live; start += MEASURE_BATCH) {
+      for (let start = 0; start < paths.length && live; start += MEASURE_BATCH) {
+        const batch = paths.slice(start, start + MEASURE_BATCH);
         try {
-          const measured = await storageMeasure(missing.slice(start, start + MEASURE_BATCH));
+          const measured = await storageMeasure(batch);
           if (!live) {
             return;
           }
@@ -213,18 +222,20 @@ export function Pane({ index }: { index: number }) {
           }
           dispatch({ type: "sizes", tabId: tab.id, sizes });
         } catch {
-          // A folder that cannot be read keeps a blank size.
+          // Keep previous values for failed batches.
         }
+        if (live) setProgress({ done: start + batch.length, total: paths.length });
       }
       if (live) {
-        setMeasuring(false);
+        setProgress(null);
+        setRequest(null);
       }
     })();
     return () => {
       live = false;
-      setMeasuring(false);
+      setProgress(null);
     };
-  }, [settings.folderSizes, listing, tab.id, dispatch]);
+  }, [settings.folderSizes, listing, tab.id, dispatch, request]);
 
   const entries = useMemo(
     () =>
@@ -239,6 +250,7 @@ export function Pane({ index }: { index: number }) {
     [listing, settings.showHidden, settings.showSystem, data.filter, tab.sort, data.sizes, settings.foldersOnTop],
   );
   const variant = useMemo(() => listVariant(tab.view), [tab.view]);
+  const showsSize = tab.view !== "grid" && (variant.columns?.includes("size") ?? !state.session.hiddenColumns.includes("size"));
   const byPath = useMemo(() => new Map((listing?.entries ?? []).map((entry) => [entry.path, entry])), [listing]);
   const selectedSet = useMemo(() => new Set(data.selected), [data.selected]);
   const cutSet = useMemo(() => new Set(state.cut), [state.cut]);
@@ -914,14 +926,24 @@ export function Pane({ index }: { index: number }) {
               {data.selected.length.toLocaleString()} selected{selectedSize > 0 ? ` · ${formatBytes(selectedSize)}` : ""}
             </span>
           ) : null}
-          {measuring ? (
-            <span id={`${idPrefix}-measuring`} className="flex items-center gap-1">
+          {progress ? (
+            <span id={`${idPrefix}-measuring`} role="status" className="flex shrink-0 items-center gap-1 tabular-nums">
               <Loader2 id={`${idPrefix}-measuring-icon`} className="size-3 animate-spin" aria-hidden="true" />
-              Measuring folders
+              Measuring {progress.done}/{progress.total}
             </span>
+          ) : showsSize && !data.loading && !isArchiveVirtualPath(tab.path) && entries.some((entry) => entry.isDir) ? (
+            <button
+              id={`${idPrefix}-get-all-sizes`}
+              type="button"
+              title="Calculate sizes for all listed folders, including their contents. Large folders can take a while."
+              className="shrink-0 rounded px-1 text-sky-400 hover:bg-zinc-800 hover:text-sky-300"
+              onClick={() => setRequest({ listing, paths: entries.filter((entry) => entry.isDir).map((entry) => entry.path) })}
+            >
+              Get All Sizes
+            </button>
           ) : null}
           {listing?.free != null && listing.total ? (
-            <span id={`${idPrefix}-free`} className="ml-auto tabular-nums">
+            <span id={`${idPrefix}-free`} className="ml-auto truncate tabular-nums">
               {formatBytes(listing.free)} free of {formatBytes(listing.total)}
             </span>
           ) : null}
