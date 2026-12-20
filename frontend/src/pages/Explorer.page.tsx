@@ -389,6 +389,7 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
         open={state.settingsOpen}
         onClose={() => dispatch({ type: "settingsOpen", open: false })}
         onSaved={onSettingsSaved}
+        lastCheck={updates.lastCheck}
         updateChecking={updates.checking}
         onCheckForUpdates={() => void updates.checkForUpdate()}
       />

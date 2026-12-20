@@ -30,6 +30,7 @@ type SettingsDialogProps = {
   open: boolean;
   onClose: () => void;
   onSaved: (settings: AppSettings) => void;
+  lastCheck: import("../../../lib/use-app-update").UpdateCheck | null;
   updateChecking?: boolean;
   onCheckForUpdates?: () => void;
 };
@@ -81,7 +82,7 @@ function sameExplorer(left: ExplorerSettings, right: ExplorerSettings) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-export function SettingsDialog({ open, onClose, onSaved, updateChecking = false, onCheckForUpdates }: SettingsDialogProps) {
+export function SettingsDialog({ open, onClose, onSaved, lastCheck, updateChecking = false, onCheckForUpdates }: SettingsDialogProps) {
   const { state: live } = useExplorer();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -425,6 +426,10 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
             <GeneralSettingsTab
               busy={busy}
               exePath={exePath}
+              version={version}
+              lastCheck={lastCheck}
+              checkingUpdates={updateChecking}
+              onCheckForUpdates={onCheckForUpdates}
               folder={folder}
               warning={warning}
               onFolderChange={setFolder}
@@ -484,18 +489,6 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
             </p>
           ) : null}
 
-          {version ? (
-            <div id="settings-version-row" className="mt-3 flex items-center justify-between gap-3">
-              <p id="settings-version" className="text-xs text-zinc-500">
-                ce-file-explorer {version}
-              </p>
-              {onCheckForUpdates ? (
-                <Button id="settings-check-updates" size="xs" variant="outline" disabled={updateChecking} onClick={onCheckForUpdates}>
-                  <span id="settings-check-updates-label">{updateChecking ? "Checking…" : "Check for updates"}</span>
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
         </>
       )}
     </Dialog>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { FolderSearch, Trash2 } from "lucide-react";
+import { ExternalLink, Loader2, RefreshCcw, FolderSearch, Trash2 } from "lucide-react";
 import type { DefaultExplorerStatus } from "../../../../../types/app";
-import { defaultExplorerStatus, setDefaultExplorer } from "../../../lib/app-client";
+import type { UpdateCheck } from "../../../lib/use-app-update";
+import { openUrl, defaultExplorerStatus, setDefaultExplorer } from "../../../lib/app-client";
 import { messageOf, childPath } from "../../../lib/message";
 import { Button } from "../../Button";
 import { SettingGroup, SettingRow } from "../../SettingRow";
@@ -11,6 +12,10 @@ import { SettingsSection } from "./AppearanceSettingsTab";
 type GeneralSettingsTabProps = {
   busy: boolean;
   exePath: string;
+  lastCheck: UpdateCheck | null;
+  version: string;
+  checkingUpdates: boolean;
+  onCheckForUpdates?: () => void;
   folder: string;
   warning: string | null;
   onFolderChange: (folder: string) => void;
@@ -24,6 +29,10 @@ type GeneralSettingsTabProps = {
 export function GeneralSettingsTab({
   busy,
   exePath,
+  lastCheck,
+  version,
+  checkingUpdates,
+  onCheckForUpdates,
   folder,
   warning,
   onFolderChange,
@@ -33,6 +42,16 @@ export function GeneralSettingsTab({
   onRevealExe,
   onSubmit,
 }: GeneralSettingsTabProps) {
+  const [releaseNotesError, setReleaseNotesError] = useState("");
+  const versionLabel = version.trim().replace(/^v/i, "");
+  const openReleaseNotes = async () => {
+    setReleaseNotesError("");
+    try {
+      await openUrl("https://github.com/CHE-11/ce-file-explorer/releases");
+    } catch (error) {
+      setReleaseNotesError(String(error));
+    }
+  };
   const settingsFile = folder.trim() ? childPath(folder.trim(), "ce-file-explorer.json") : "";
 
   return (
@@ -49,26 +68,94 @@ export function GeneralSettingsTab({
         Open tabs and pane sizes always stay on this computer.
       </p>
 
-      <section id="general-settings-application" className="flex min-w-0 items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
-        <span id="general-settings-exe-label" className="shrink-0 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-          Application
-        </span>
-        <p id="general-settings-exe" className="min-w-0 flex-1 truncate font-mono text-xs text-zinc-200 select-all" title={exePath}>
-          {exePath || "Looking up this application…"}
-        </p>
-        <Button
-          id="general-settings-exe-reveal"
-          type="button"
-          size="sm"
-          variant="outline"
-          className="shrink-0"
-          title="Show in File Explorer"
-          disabled={busy || exePath.length === 0}
-          onClick={onRevealExe}
-        >
-          <FolderSearch id="general-settings-exe-reveal-icon" className="size-3.5" aria-hidden="true" />
-        </Button>
-      </section>
+      <SettingsSection id="general-settings-application" title="Application">
+        <div id="general-settings-application-fields" className="mt-3 flex flex-col gap-4">
+          <div id="general-settings-version-block" className="flex flex-wrap items-center justify-between gap-4">
+            <div id="general-settings-version-copy" className="min-w-0 flex-1 basis-48">
+              <p id="general-settings-version-label" className="text-xs font-medium text-zinc-400">
+                App version
+              </p>
+              <div id="general-settings-version-row" className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <p id="general-settings-version" className="font-mono text-sm leading-5 text-zinc-200 tabular-nums">
+                  {versionLabel ? `v${versionLabel}` : "Unavailable"}
+                </p>
+                <Button
+                  id="general-settings-release-notes"
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="shrink-0"
+                  disabled={busy}
+                  title="Open release notes on GitHub"
+                  onClick={() => void openReleaseNotes()}
+                >
+                  <span id="general-settings-release-notes-label">Release notes</span>
+                  <ExternalLink id="general-settings-release-notes-icon" className="size-3" aria-hidden="true" />
+                </Button>
+              </div>
+              {releaseNotesError ? (
+                <p id="general-settings-release-notes-error" className="mt-1 text-xs leading-5 text-amber-300">
+                  {releaseNotesError}
+                </p>
+              ) : null}
+              {lastCheck && (
+                <p id="general-settings-update-status" role="status" className="mt-1 flex flex-wrap items-center gap-1.5 text-xs leading-5 text-zinc-500">
+                  Last checked {lastCheck.at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                  <span aria-hidden="true">·</span>
+                  <span title={lastCheck.error} className={lastCheck.error ? "text-amber-300" : lastCheck.available ? "text-sky-400" : "text-emerald-300"}>
+                    {lastCheck.error ? "Check failed" : lastCheck.available ? "Update available" : "Up to date"}
+                  </span>
+                </p>
+              )}
+            </div>
+            <Button
+              id="general-settings-check-updates"
+              type="button"
+              size="sm"
+              variant="outline"
+              className={checkingUpdates ? "shrink-0 disabled:opacity-100" : "shrink-0"}
+              disabled={busy || checkingUpdates || !onCheckForUpdates}
+              aria-busy={checkingUpdates}
+              onClick={onCheckForUpdates}
+            >
+              {checkingUpdates ? (
+                <Loader2 id="general-settings-check-updates-spinner" className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCcw id="general-settings-check-updates-icon" className="size-3.5" aria-hidden="true" />
+              )}
+              <span id="general-settings-check-updates-label">{checkingUpdates ? "Checking…" : "Check for updates"}</span>
+            </Button>
+          </div>
+
+          <div id="general-settings-exe-block">
+            <p id="general-settings-exe-label" className="mb-1.5 text-xs font-medium text-zinc-400">
+              Install location
+            </p>
+            <div id="general-settings-exe-row" className="flex min-w-0 items-center gap-2">
+              <p
+                id="general-settings-exe"
+                className="min-w-0 flex-1 truncate rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs leading-5 text-zinc-200 select-all"
+                title={exePath}
+              >
+                {exePath || "Looking up this application…"}
+              </p>
+              <Button
+                id="general-settings-exe-reveal"
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                aria-label="Show in File Explorer"
+                title="Show in File Explorer"
+                disabled={busy || exePath.length === 0}
+                onClick={onRevealExe}
+              >
+                <FolderSearch id="general-settings-exe-reveal-icon" className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </SettingsSection>
 
       <DefaultExplorerSetting busy={busy} exePath={exePath} />
 
