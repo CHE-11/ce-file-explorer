@@ -1,4 +1,5 @@
-import type { ContextMenuEntry, ContextMenuMode } from "../../../../../types/app";
+import { menuAppearanceStyle, menuIconClass, menuRowClass } from "../../../lib/context-menu-appearance";
+import type { ContextMenuAppearance, ContextMenuEntry, ContextMenuMode } from "../../../../../types/app";
 import { builtinCommand, entryIcon, entryIncomplete, modeInfo, rowTitle } from "../../../lib/context-menu";
 import { useIcon } from "../../../lib/icons";
 import { cn } from "../../../lib/cn";
@@ -27,7 +28,7 @@ function previewRows(entries: ContextMenuEntry[]) {
 }
 
 /** A copy of the right-click menu for the current mode, updated as you edit. */
-export function ContextMenuPreview({ mode, entries, selectedId, onSelect }: { mode: ContextMenuMode; entries: ContextMenuEntry[]; selectedId: string; onSelect: (id: string) => void }) {
+export function ContextMenuPreview({ appearance, mode, entries, selectedId, onSelect }: { appearance: ContextMenuAppearance; mode: ContextMenuMode; entries: ContextMenuEntry[]; selectedId: string; onSelect: (id: string) => void }) {
   const rows = previewRows(entries);
   const info = modeInfo(mode);
   const skipped = entries.filter((entry) => entry.enabled && entryIncomplete(entry)).length;
@@ -49,14 +50,14 @@ export function ContextMenuPreview({ mode, entries, selectedId, onSelect }: { mo
         className="relative min-h-0 flex-1 overflow-y-auto bg-[radial-gradient(circle_at_1px_1px,var(--color-zinc-800)_1px,transparent_0)] [background-size:14px_14px] px-4 pt-2 pb-4"
       >
         {rows.length === 0 ? (
-          <div id="context-menu-editor-preview-empty" className="mt-6 rounded-md border border-dashed border-zinc-700 px-3 py-6 text-center text-xs text-zinc-500">
+          <div id="context-menu-editor-preview-empty" className="mt-6 rounded-md border border-dashed border-zinc-700 px-3 py-6 text-center text-[0.857em] text-zinc-500">
             Nothing to show
           </div>
         ) : (
-          <div id="context-menu-editor-preview-menu" role="presentation" className="w-full rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm shadow-2xl shadow-black/50 select-none">
+          <div id="context-menu-editor-preview-menu" role="presentation" style={menuAppearanceStyle(appearance)} className="w-full border border-zinc-700 bg-zinc-900 py-1 shadow-2xl shadow-black/50 select-none">
             {rows.map((row) => {
               if (row.kind === "separator") {
-                return <div id={`context-menu-editor-preview-${row.id}`} key={row.id} className="my-1 h-px bg-zinc-800" />;
+                return <div id={`context-menu-editor-preview-${row.id}`} key={row.id} className="my-(--menu-separator) h-px bg-zinc-800" />;
               }
               const entry = row.entry;
               const command = entry.kind === "builtin" ? builtinCommand(entry.builtin) : undefined;
@@ -69,19 +70,19 @@ export function ContextMenuPreview({ mode, entries, selectedId, onSelect }: { mo
                   tabIndex={-1}
                   onClick={() => onSelect(entry.id)}
                   className={cn(
-                    "flex w-full items-center gap-2 px-3 py-1 text-left outline-none",
+                    menuRowClass,
                     active ? "bg-sky-500/15" : "hover:bg-zinc-800",
                     command?.danger ? "text-red-300" : "text-zinc-200",
                   )}
                 >
-                  <span id={`context-menu-editor-preview-${row.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
+                  <span id={`context-menu-editor-preview-${row.id}-icon-wrap`} className={menuIconClass}>
                     <PreviewIcon id={`context-menu-editor-preview-${row.id}-icon`} entry={entry} />
                   </span>
                   <span id={`context-menu-editor-preview-${row.id}-label`} className="flex-1 truncate">
                     {rowTitle(entry)}
                   </span>
                   {command?.shortcut ? (
-                    <span id={`context-menu-editor-preview-${row.id}-shortcut`} className="pl-3 text-xs text-zinc-500">
+                    <span id={`context-menu-editor-preview-${row.id}-shortcut`} className="pl-4 text-[0.857em] text-zinc-500">
                       {command.shortcut}
                     </span>
                   ) : null}
@@ -107,12 +108,12 @@ function PreviewIcon({ id, entry }: { id: string; entry: ContextMenuEntry }) {
   const program = entry.kind === "open" ? entry.target.trim() : "";
   const shell = useIcon(program || null);
   if (shell) {
-    return <img id={id} src={shell} alt="" className="size-3.5 object-contain" />;
+    return <img id={id} src={shell} alt="" className="size-(--menu-icon) object-contain" />;
   }
   const command = entry.kind === "builtin" ? builtinCommand(entry.builtin) : undefined;
   if (command?.toggle) {
     return null;
   }
   const Icon = entryIcon(entry);
-  return <Icon id={id} className="size-3.5" aria-hidden="true" />;
+  return <Icon id={id} className="size-(--menu-icon)" aria-hidden="true" />;
 }

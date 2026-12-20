@@ -76,6 +76,17 @@ export type IconOverride = {
   icon: string;
 };
 
+/** Shared dimensions at the default zoom and density. */
+export type ContextMenuAppearance = {
+  fontSize: number;
+  paddingY: number;
+  paddingX: number;
+  iconSize: number;
+  iconGap: number;
+  cornerRadius: number;
+  separatorSpacing: number;
+};
+
 /** The `explorer` section of `ce-file-explorer.json`. */
 export type ExplorerSettings = {
   favoriteGroups: FavoriteGroup[];
@@ -101,6 +112,7 @@ export type ExplorerSettings = {
   contextMenu?: ContextMenuEntry[];
   /** Custom right-click menus by mode. An empty list keeps that built-in menu. */
   contextMenus: ContextMenus;
+  contextMenuAppearance: ContextMenuAppearance;
   /**
    * Columns hidden in the details list. Name cannot be hidden.
    * Omitted on an older file; the list saved with the session is copied once.

@@ -1,14 +1,20 @@
+import { Palette } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import type { ContextMenuMode, ContextMenus } from "../../../../../types/app";
 import { CONTEXT_MENU_MODES, isDefaultContextMenu } from "../../../lib/context-menu";
 import { cn } from "../../../lib/cn";
 
+export type EditorTab = ContextMenuMode | "appearance";
+const tabs = [...CONTEXT_MENU_MODES, {
+  id: "appearance" as const, label: "Appearance", description: "Style all right-click menus", icon: Palette,
+}];
+
 type ContextMenuModeTabsProps = {
-  mode: ContextMenuMode;
+  mode: EditorTab;
   drafts: ContextMenus;
-  /** Modes whose draft differs from what was saved. */
-  changed: Set<ContextMenuMode>;
-  onMode: (mode: ContextMenuMode) => void;
+  /** Tabs whose draft differs from what was saved. */
+  changed: Set<EditorTab>;
+  onMode: (mode: EditorTab) => void;
 };
 
 /** One tab per kind of right-click target, with its visible item count. */
@@ -18,22 +24,22 @@ export function ContextMenuModeTabs({ mode, drafts, changed, onMode }: ContextMe
       return;
     }
     event.preventDefault();
-    const index = CONTEXT_MENU_MODES.findIndex((each) => each.id === mode);
-    const last = CONTEXT_MENU_MODES.length - 1;
+    const index = tabs.findIndex((each) => each.id === mode);
+    const last = tabs.length - 1;
     const next =
-      event.key === "Home" ? 0 : event.key === "End" ? last : (index + (event.key === "ArrowRight" ? 1 : -1) + CONTEXT_MENU_MODES.length) % CONTEXT_MENU_MODES.length;
-    const target = CONTEXT_MENU_MODES[next].id;
+      event.key === "Home" ? 0 : event.key === "End" ? last : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    const target = tabs[next].id;
     onMode(target);
     document.getElementById(`context-menu-editor-mode-${target}`)?.focus();
   };
 
   return (
-    <div id="context-menu-editor-modes" role="tablist" aria-label="Right-click target" onKeyDown={onKeyDown} className="flex flex-wrap gap-1.5">
-      {CONTEXT_MENU_MODES.map((info) => {
+    <div id="context-menu-editor-modes" role="tablist" aria-label="Right-click menu settings" onKeyDown={onKeyDown} className="flex flex-wrap gap-1.5">
+      {tabs.map((info) => {
         const active = info.id === mode;
-        const rows = drafts[info.id];
+        const rows = info.id === "appearance" ? [] : drafts[info.id];
         const visible = rows.filter((entry) => entry.enabled && entry.kind !== "separator").length;
-        const customized = !isDefaultContextMenu(info.id, rows);
+        const customized = info.id !== "appearance" && !isDefaultContextMenu(info.id, rows);
         const Icon = info.icon;
         return (
           <button
@@ -62,7 +68,7 @@ export function ContextMenuModeTabs({ mode, drafts, changed, onMode }: ContextMe
                 {info.label}
               </span>
               <span id={`context-menu-editor-mode-${info.id}-meta`} className="text-[11px] text-zinc-500">
-                {visible} {visible === 1 ? "item" : "items"} · {customized ? "Custom" : "Built-in"}
+                {info.id === "appearance" ? "All menus" : `${visible} ${visible === 1 ? "item" : "items"} · ${customized ? "Custom" : "Built-in"}`}
               </span>
             </span>
             {changed.has(info.id) ? (

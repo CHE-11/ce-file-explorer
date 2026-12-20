@@ -292,6 +292,54 @@ impl Default for IconOverride {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct ContextMenuAppearance {
+    pub font_size: u8,
+    pub padding_y: u8,
+    pub padding_x: u8,
+    pub icon_size: u8,
+    pub icon_gap: u8,
+    pub corner_radius: u8,
+    pub separator_spacing: u8,
+}
+
+impl Default for ContextMenuAppearance {
+    fn default() -> Self {
+        Self {
+            font_size: 14,
+            padding_y: 4,
+            padding_x: 12,
+            icon_size: 14,
+            icon_gap: 8,
+            corner_radius: 6,
+            separator_spacing: 4,
+        }
+    }
+}
+
+impl From<serde_json::Value> for ContextMenuAppearance {
+    fn from(value: serde_json::Value) -> Self {
+        let defaults = Self::default();
+        let read = |key: &str, min: u8, max: u8, fallback: u8| {
+            value[key]
+                .as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .filter(|n| (min..=max).contains(n))
+                .unwrap_or(fallback)
+        };
+        Self {
+            font_size: read("fontSize", 10, 24, defaults.font_size),
+            padding_y: read("paddingY", 0, 14, defaults.padding_y),
+            padding_x: read("paddingX", 0, 28, defaults.padding_x),
+            icon_size: read("iconSize", 10, 28, defaults.icon_size),
+            icon_gap: read("iconGap", 0, 20, defaults.icon_gap),
+            corner_radius: read("cornerRadius", 0, 20, defaults.corner_radius),
+            separator_spacing: read("separatorSpacing", 0, 16, defaults.separator_spacing),
+        }
+    }
+}
+
 /// The `explorer` section of the settings file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -323,6 +371,7 @@ pub struct ExplorerFile {
     pub context_menu: Vec<ContextMenuEntry>,
     /// One right-click menu per kind of target. An empty list keeps that built-in menu.
     pub context_menus: ContextMenus,
+    pub context_menu_appearance: ContextMenuAppearance,
     /// Columns hidden in the details list. Missing on an older file; the session's list is copied once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_columns: Option<Vec<String>>,
@@ -680,6 +729,7 @@ impl Default for ExplorerFile {
             close_tab_on_double_click: true,
             context_menu: Vec::new(),
             context_menus: ContextMenus::default(),
+            context_menu_appearance: ContextMenuAppearance::default(),
             hidden_columns: None,
             rename_presets: Vec::new(),
             in_app_transfers: true,
@@ -1955,6 +2005,22 @@ mod tests {
         assert_eq!(saved.clone().normalize(), saved);
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn context_menu_appearance_repairs_only_invalid_fields_and_round_trips() {
+        let file: ExplorerFile = serde_json::from_str(
+            r#"{"showHidden":true,"contextMenuAppearance":{"fontSize":20,"paddingY":0,"iconGap":"bad","iconSize":255}}"#,
+        ).unwrap();
+        assert!(file.show_hidden);
+        assert_eq!(file.context_menu_appearance, super::ContextMenuAppearance {
+            font_size: 20,
+            padding_y: 0,
+            ..Default::default()
+        });
+        let saved = serde_json::to_string(&file).unwrap();
+        let loaded: ExplorerFile = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.context_menu_appearance, file.context_menu_appearance);
     }
 
     #[test]

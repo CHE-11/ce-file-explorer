@@ -47,6 +47,7 @@ import { builtinCommand, expandScript } from "../../lib/context-menu";
 import { IMAGE_EXTENSIONS } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, useExplorer, type ContextMenuState } from "../../lib/explorer-store";
+import { menuAppearanceStyle, menuIconClass, menuRowClass } from "../../lib/context-menu-appearance";
 import { cn } from "../../lib/cn";
 import { isArchiveFile, isArchiveVirtualPath, isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
 import { useIcon } from "../../lib/icons";
@@ -227,7 +228,7 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
   const renderRow = (entry: Item, index: number, rows: Item[]) => {
     if (entry.kind === "separator") {
       return index === 0 || rows[index - 1].kind === "separator" ? null : (
-        <div id={`context-menu-${entry.id}`} key={entry.id} role="separator" className="my-1 h-px bg-zinc-800" />
+        <div id={`context-menu-${entry.id}`} key={entry.id} role="separator" className="my-(--menu-separator) h-px bg-zinc-800" />
       );
     }
     return (
@@ -248,21 +249,22 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
     );
   };
 
-  const menuStyle = "fixed z-50 max-h-[90vh] overflow-y-auto overscroll-contain rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm shadow-2xl select-none";
+  const appearance = menuAppearanceStyle(state.settings.contextMenuAppearance);
+  const menuStyle = "fixed z-50 max-h-[90vh] overflow-y-auto overscroll-contain border border-zinc-700 bg-zinc-900 py-1 shadow-2xl select-none";
   return (
     <>
       <div
         id="context-menu"
         ref={panel}
         role="menu"
-        style={position}
+        style={{ ...position, ...appearance }}
         onKeyDown={onKeyDown}
         onScroll={() => {
           cancelHover();
           setFlyout(null);
         }}
         onContextMenu={(event) => event.preventDefault()}
-        className={cn(menuStyle, "min-w-56")}
+        className={cn(menuStyle, "w-max min-w-[min(14rem,calc(100vw-8px))] max-w-[calc(100vw-8px)]")}
       >
         {items.map(renderRow)}
       </div>
@@ -271,6 +273,7 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
           key={parent.id}
           id={`context-menu-${parent.id}-flyout`}
           ref={sidePanel}
+          style={appearance}
           role="menu"
           aria-labelledby={`context-menu-${parent.id}`}
           onPointerEnter={cancelHover}
@@ -327,27 +330,27 @@ function MenuButton({ entry, expanded, onHover, onFocus, onClick }: MenuButtonPr
       onFocus={onFocus}
       onClick={(event) => onClick(event.currentTarget)}
       className={cn(
-        "flex w-full items-center gap-2 px-3 py-1 text-left outline-none hover:bg-zinc-800 focus:bg-zinc-800",
+        menuRowClass, "hover:bg-zinc-800 focus:bg-zinc-800",
         entry.danger ? "text-red-300" : "text-zinc-200",
         expanded && "bg-zinc-800",
       )}
     >
-      <span id={`context-menu-${entry.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
+      <span id={`context-menu-${entry.id}-icon-wrap`} className={menuIconClass}>
         {entry.checked ? (
-          <Check id={`context-menu-${entry.id}-check`} className="size-3.5 text-sky-400" />
+          <Check id={`context-menu-${entry.id}-check`} className="size-(--menu-icon) text-sky-400" />
         ) : shell ? (
-          <img id={`context-menu-${entry.id}-icon`} src={shell} alt="" className="size-3.5 object-contain" />
+          <img id={`context-menu-${entry.id}-icon`} src={shell} alt="" className="size-(--menu-icon) object-contain" />
         ) : Icon ? (
-          <Icon id={`context-menu-${entry.id}-icon`} className="size-3.5" />
+          <Icon id={`context-menu-${entry.id}-icon`} className="size-(--menu-icon)" />
         ) : null}
       </span>
       <span id={`context-menu-${entry.id}-label`} className="flex-1 truncate">
         {entry.label}
       </span>
       {hasMenu ? (
-        <ChevronRight id={`context-menu-${entry.id}-chevron`} className="size-3.5 text-zinc-500" aria-hidden="true" />
+        <ChevronRight id={`context-menu-${entry.id}-chevron`} className="size-(--menu-icon) text-zinc-500" aria-hidden="true" />
       ) : entry.shortcut ? (
-        <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-xs text-zinc-500">
+        <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-[0.857em] text-zinc-500">
           {entry.shortcut}
         </span>
       ) : null}

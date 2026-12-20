@@ -237,12 +237,12 @@ export function SettingsDialog({ open, onClose, onSaved, updateChecking = false,
 
   useEffect(() => {
     setExplorer((current) => {
-      if (!current || current.contextMenus === live.settings.contextMenus) {
+      if (!current || (current.contextMenus === live.settings.contextMenus && current.contextMenuAppearance === live.settings.contextMenuAppearance)) {
         return current;
       }
-      return { ...current, contextMenus: live.settings.contextMenus };
+      return { ...current, contextMenus: live.settings.contextMenus, contextMenuAppearance: live.settings.contextMenuAppearance };
     });
-  }, [live.settings.contextMenus]);
+  }, [live.settings.contextMenus, live.settings.contextMenuAppearance]);
 
   const restore = () => {
     publishAppearance(opened.current.theme, opened.current.colorMode);
