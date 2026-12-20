@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, Monitor, Trash2 } from "lucide-react";
+import { Check, Monitor, Trash2 } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { iconKey } from "../../lib/icons";
 import { isRecycleBinPath, isThisPcPath } from "../../lib/paths";
@@ -8,12 +8,11 @@ import { FileIcon } from "./FileIcon";
 type SidebarIconMenuProps = {
   path: string;
   icon?: string;
-  onBack: () => void;
   onPick: (icon: string) => void;
 };
 
-/** The icon page of an alias's right-click menu. */
-export function SidebarIconMenu({ path, icon, onBack, onPick }: SidebarIconMenuProps) {
+/** The icon flyout of an alias's right-click menu. */
+export function SidebarIconMenu({ path, icon, onPick }: SidebarIconMenuProps) {
   const place = isThisPcPath(path) ? "this-pc" : isRecycleBinPath(path) ? "recycle-bin" : null;
   const current = sidebarIcon(icon)?.id;
   const folders = SIDEBAR_ICONS.filter((choice) => choice.group === "folder");
@@ -21,18 +20,6 @@ export function SidebarIconMenu({ path, icon, onBack, onPick }: SidebarIconMenuP
 
   return (
     <div id="context-menu-icons">
-      <button
-        id="context-menu-icons-back"
-        type="button"
-        onClick={onBack}
-        className="flex w-full items-center gap-2 px-3 py-1 text-left text-zinc-200 outline-none hover:bg-zinc-800 focus:bg-zinc-800"
-      >
-        <ChevronLeft id="context-menu-icons-back-icon" className="size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
-        <span id="context-menu-icons-back-label" className="flex-1 truncate">
-          Change icon
-        </span>
-      </button>
-      <div id="context-menu-icons-rule" className="my-1 h-px bg-zinc-800" />
       <button
         id="context-menu-icon-default"
         type="button"

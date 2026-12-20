@@ -348,6 +348,9 @@ pub struct ContextMenus {
     #[serde(default, skip_serializing)]
     pub background: Vec<ContextMenuEntry>,
     pub sidebar: Vec<ContextMenuEntry>,
+    pub convert: Vec<ContextMenuEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub convert_multiple: Vec<ContextMenuEntry>,
 }
 
 const MAX_CONTEXT_MENU_ROWS: usize = 80;
@@ -365,6 +368,7 @@ const FILE_BUILTINS: &[&str] = &[
     "add-to-basket",
     "rename",
     "batch-rename",
+    "convert",
     "image-to-webp",
     "image-to-png",
     "image-to-jpg",
@@ -433,6 +437,7 @@ const MULTIPLE_BUILTINS: &[&str] = &[
     "move-other",
     "add-to-basket",
     "batch-rename",
+    "convert",
     "image-to-webp",
     "image-to-png",
     "image-to-jpg",
@@ -494,6 +499,8 @@ impl ContextMenus {
             && self.multiple.is_empty()
             && self.background.is_empty()
             && self.sidebar.is_empty()
+            && self.convert.is_empty()
+            && self.convert_multiple.is_empty()
     }
 
     /// Splits an older single menu: each built-in goes to the menus it applies to; lines and custom rows go to all.
@@ -766,6 +773,8 @@ impl ExplorerFile {
         for (rows, _) in self.context_menus.modes_mut() {
             normalize_context_rows(rows);
         }
+        normalize_context_rows(&mut self.context_menus.convert);
+        normalize_context_rows(&mut self.context_menus.convert_multiple);
         self.context_menus.fold_legacy_background();
         self.hidden_columns = normalize_hidden_columns(self.hidden_columns.take());
         self.rename_presets.truncate(50);

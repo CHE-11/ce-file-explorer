@@ -172,8 +172,11 @@ function ContextMenuEditor({ saved, onClose, onSave }: { saved: ContextMenus; on
     for (const each of CONTEXT_MENU_MODE_IDS) {
       next[each] = savedContextMenu(each, drafts[each]);
     }
+    if (saved.convertMultiple && drafts.convert === initial.convert) {
+      next.convertMultiple = saved.convertMultiple;
+    }
     onSave(next);
-  }, [drafts, onSave]);
+  }, [drafts, initial, saved, onSave]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -231,7 +234,8 @@ function ContextMenuEditor({ saved, onClose, onSave }: { saved: ContextMenus; on
           <span id="context-menu-editor-mode-description-label" className="font-medium text-zinc-300">
             {info.label}:
           </span>{" "}
-          {info.description} {modeDefault ? "This menu follows the built-in layout." : "This menu is customized."}
+          {info.description} {mode === "convert" && saved.convertMultiple && "Editing this menu replaces the previous multiple-file layout. "}
+          {modeDefault ? "This menu follows the built-in layout." : "This menu is customized."}
         </p>
       </div>
       <div

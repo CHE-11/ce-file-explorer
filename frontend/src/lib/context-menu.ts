@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArrowLeftRight,
   ArrowRightLeft,
   ClipboardCopy,
   ClipboardPaste,
@@ -22,7 +23,6 @@ import {
   LayoutGrid,
   Link2,
   List,
-  Monitor,
   MoreHorizontal,
   PanelLeft,
   PanelRight,
@@ -63,6 +63,7 @@ export const CONTEXT_MENU_MODES: ContextMenuModeInfo[] = [
   { id: "folder", label: "Folder", description: "One folder is right-clicked, in a pane, on This PC, or in the empty area of an open folder.", icon: Folder },
   { id: "multiple", label: "Multiple selection", description: "Two or more items are selected and right-clicked.", icon: Files },
   { id: "sidebar", label: "Sidebar item", description: "A drive or alias in the sidebar is right-clicked.", icon: PanelLeft },
+  { id: "convert", label: "Convert", description: "Image tools use selected images. Programs and scripts use all selected files.", icon: ArrowLeftRight },
 ];
 
 const ITEMS: ContextMenuMode[] = ["file", "folder", "multiple"];
@@ -88,10 +89,11 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "add-to-basket", label: "Add to Drop Basket", group: "Clipboard", icon: Inbox, modes: ITEMS },
   { id: "rename", label: "Rename", group: "Edit", icon: Pencil, shortcut: "F2", modes: ["file", "folder"] },
   { id: "batch-rename", label: "Batch rename…", group: "Edit", icon: PencilRuler, modes: ITEMS },
-  { id: "image-to-webp", label: "Convert to WebP", group: "Image & Archive", icon: ImageIcon, modes: ["file", "multiple"] },
-  { id: "image-to-png", label: "Convert to PNG", group: "Image & Archive", icon: ImageIcon, modes: ["file", "multiple"] },
-  { id: "image-to-jpg", label: "Convert to JPG", group: "Image & Archive", icon: ImageIcon, modes: ["file", "multiple"] },
-  { id: "image-resize", label: "Convert / Resize image…", group: "Image & Archive", icon: ImageIcon, modes: ["file", "multiple"] },
+  { id: "convert", label: "Convert", group: "Image & Archive", icon: ArrowLeftRight, modes: ["file", "multiple"] },
+  { id: "image-to-webp", label: "Convert to WebP", group: "Images", icon: ImageIcon, modes: ["convert"] },
+  { id: "image-to-png", label: "Convert to PNG", group: "Images", icon: ImageIcon, modes: ["convert"] },
+  { id: "image-to-jpg", label: "Convert to JPG", group: "Images", icon: ImageIcon, modes: ["convert"] },
+  { id: "image-resize", label: "Convert / Resize image…", group: "Images", icon: ImageIcon, modes: ["convert"] },
   { id: "extract-smart", label: "Extract here (smart)", group: "Image & Archive", icon: Archive, modes: ["file", "multiple"] },
   { id: "extract-to-folder", label: "Extract to folder", group: "Image & Archive", icon: Archive, modes: ["file", "multiple"] },
   { id: "seven-zip", label: "7-Zip", group: "Image & Archive", icon: Archive, modes: ITEMS },
@@ -110,7 +112,6 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "toggle-extensions", label: "Show file extensions", group: "View", icon: Eye, toggle: true, modes: ["folder"] },
   { id: "toggle-sizes", label: "Show folder sizes", group: "View", icon: Eye, toggle: true, modes: ["folder"] },
   { id: "create-shortcut", label: "Create Shortcut", group: "Tools", icon: Link2, modes: ["file", "folder"] },
-  { id: "create-shortcut-desktop", label: "Create Shortcut on Desktop", group: "Tools", icon: Monitor, modes: ["file", "folder"] },
   { id: "alias", label: "Create alias…", group: "Tools", icon: FolderSymlink, modes: FOLDERS },
   { id: "aliases", label: "Create aliases", group: "Tools", icon: FolderSymlink, modes: ["multiple"] },
   { id: "copy-path", label: "Copy path", group: "Tools", icon: ClipboardCopy, shortcut: "Ctrl+Shift+C", modes: ANY_ITEM },
@@ -198,7 +199,7 @@ export function modeInfo(mode: ContextMenuMode) {
 }
 
 export function emptyContextMenus(): ContextMenus {
-  return { file: [], folder: [], multiple: [], sidebar: [] };
+  return { file: [], folder: [], multiple: [], sidebar: [], convert: [] };
 }
 
 export function builtinEntry(command: BuiltinCommand): ContextMenuEntry {
@@ -308,6 +309,14 @@ export function normalizeContextMenu(value: ContextMenuEntry[] | undefined): Con
     }
     next.push(cleaned);
   }
+  // Older menus placed Here and Desktop independently. Keep the first position
+  // and show the shared parent if either destination was enabled.
+  if (next.some((row) => row.kind === "builtin" && row.builtin === "create-shortcut-desktop")) {
+    const shortcuts = next.filter((row) => row.kind === "builtin" && (row.builtin === "create-shortcut" || row.builtin === "create-shortcut-desktop"));
+    const parent = builtinEntry(COMMANDS_BY_ID.get("create-shortcut")!);
+    parent.enabled = shortcuts.some((row) => row.enabled);
+    return trimSeparators(next.flatMap((row) => row === shortcuts[0] ? [parent] : shortcuts.includes(row) ? [] : [row]));
+  }
   if (next.length !== value.length) {
     changed = true;
   }
@@ -318,10 +327,40 @@ export function normalizeContextMenu(value: ContextMenuEntry[] | undefined): Con
 export function migrateLegacyContextMenu(legacy: ContextMenuEntry[]): ContextMenus {
   const menus = emptyContextMenus();
   for (const mode of CONTEXT_MENU_MODE_IDS) {
-    const rows = legacy.filter((entry) => entry.kind !== "builtin" || (builtinCommand(entry.builtin)?.modes.includes(mode) ?? false));
+    if (mode === "convert") continue;
+    const rows = legacy.filter((entry) => entry.kind !== "builtin" || builtinCommand(entry.builtin)?.modes.includes(mode)
+      || ((mode === "file" || mode === "multiple") && isConverter(entry)));
     menus[mode] = trimSeparators(rows);
   }
-  return menus;
+  return normalizeContextMenus(menus, undefined);
+}
+
+function isConverter(entry: ContextMenuEntry) {
+  return entry.kind === "builtin" && builtinCommand(entry.builtin)?.modes.includes("convert");
+}
+
+// Keep the first converter's position and the user's order and visibility inside it.
+function groupConverters(menus: ContextMenus) {
+  const layouts = { file: menus.file.filter(isConverter), multiple: menus.multiple.filter(isConverter) };
+  if (!layouts.file.length && !layouts.multiple.length) return false;
+  for (const mode of ["file", "multiple"] as const) {
+    const rows = layouts[mode];
+    if (!rows.length) continue;
+    const parent = builtinEntry(COMMANDS_BY_ID.get("convert")!);
+    parent.enabled = rows.some((row) => row.enabled);
+    const hasParent = menus[mode].some((row) => row.kind === "builtin" && row.builtin === "convert");
+    menus[mode] = trimSeparators(menus[mode].flatMap((row) =>
+      !isConverter(row) ? [row] : row === rows[0] && !hasParent ? [parent] : [],
+    ));
+  }
+  if (!menus.convert.length) {
+    menus.convert = savedContextMenu("convert", layouts.file.length ? layouts.file : defaultContextMenu("convert"));
+    const multiple = layouts.multiple.length ? layouts.multiple : defaultContextMenu("convert");
+    if (!sameContextMenu(effectiveContextMenu(menus, "convert"), multiple)) {
+      menus.convertMultiple = multiple;
+    }
+  }
+  return true;
 }
 
 /** Repairs `contextMenus` and folds in an older `contextMenu` or `background` menu. Returns the same object when nothing changes. */
@@ -343,6 +382,11 @@ export function normalizeContextMenus(value: ContextMenus | undefined, legacy: C
       changed = true;
     }
   }
+  if (source.convertMultiple?.length) {
+    next.convertMultiple = normalizeContextMenu(source.convertMultiple);
+    if (next.convertMultiple !== source.convertMultiple) changed = true;
+  }
+  if (groupConverters(next)) changed = true;
   if (backgroundRows.length > 0) {
     const existingKeys = new Set(next.folder.filter((entry) => entry.kind === "open" || entry.kind === "script").map((entry) => `${entry.kind}:${entry.label}:${entry.target}`));
     const existingIds = new Set(next.folder.map((entry) => entry.id));

@@ -1,7 +1,6 @@
 import {
   Archive,
   ArrowDown,
-  ArrowLeft,
   ArrowDownToLine,
   ArrowRightLeft,
   ArrowUp,
@@ -20,11 +19,13 @@ import {
   FolderPlus,
   FolderSearch,
   FolderSymlink,
-  Image as ImageIcon,
+  Settings2,
   Inbox,
   Info,
   LayoutGrid,
+  Link2,
   List,
+  Monitor,
   MoreHorizontal,
   Palette,
   PanelRight,
@@ -56,8 +57,6 @@ import { SidebarIconMenu } from "./SidebarIconMenu";
 // 7-Zip reads more formats than the explorer's built-in archive viewer.
 const SEVEN_ZIP_ARCHIVE = /\.(7z|zip|zipx|rar|tar|gz|tgz|bz2|tbz2?|xz|txz|lzma|zst|cab|iso|wim|arj|lzh|cpio|deb|rpm|jar|apk|dmg|vhdx?|xar)$/i;
 
-type MenuPage = "menu" | "icons" | "seven-zip";
-
 type Item =
   | {
       kind: "item";
@@ -69,14 +68,14 @@ type Item =
       shortcut?: string;
       checked?: boolean;
       danger?: boolean;
-      /** Opens another page of this menu instead of running. */
-      submenu?: MenuPage;
-      children?: Item[];
+      flyout?: Item[] | "icons";
       run: () => void;
     }
   | { kind: "separator"; id: string };
 
-function item(id: string, label: string, run: () => void, extra: Partial<Extract<Item, { kind: "item" }>> = {}): Item {
+type MenuAction = Extract<Item, { kind: "item" }>;
+
+function item(id: string, label: string, run: () => void, extra: Partial<MenuAction> = {}): MenuAction {
   const command = builtinCommand(id);
   const icon = command && !command.toggle ? command.icon : undefined;
   return { kind: "item", id, label, run, icon, ...extra };
@@ -113,9 +112,29 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
   const { state, dispatch } = useExplorer();
   const actions = useExplorerActions();
   const panel = useRef<HTMLDivElement>(null);
-  const pageRef = useRef<MenuPage>("menu");
-  const [page, setPage] = useState<MenuPage>("menu");
+  const sidePanel = useRef<HTMLDivElement>(null);
+  const [flyout, setFlyout] = useState<{ anchor: HTMLButtonElement; focus: boolean } | null>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
   const [position, setPosition] = useState({ left: menu.x, top: menu.y });
+  const items = buildItems(menu, state, actions, dispatch);
+  const parent = flyout && items.find((entry): entry is MenuAction =>
+    entry.kind === "item" && flyout.anchor.id === `context-menu-${entry.id}`,
+  );
+
+  const cancelHover = () => window.clearTimeout(hoverTimer.current);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+
+  const hover = (entry: MenuAction, anchor: HTMLButtonElement) => {
+    cancelHover();
+    if (anchor === flyout?.anchor) return;
+    const activate = () => {
+      anchor.focus({ preventScroll: true });
+      setFlyout(entry.flyout ? { anchor, focus: false } : null);
+    };
+    // Let the pointer cross adjacent rows diagonally on its way into the flyout.
+    if (flyout) hoverTimer.current = window.setTimeout(activate, 160);
+    else activate();
+  };
 
   useLayoutEffect(() => {
     const element = panel.current;
@@ -127,28 +146,39 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
       left: Math.max(4, Math.min(menu.x, window.innerWidth - rect.width - 4)),
       top: Math.max(4, Math.min(menu.y, window.innerHeight - rect.height - 4)),
     });
-    const previous = pageRef.current;
-    pageRef.current = page;
-    const focus =
-      page === "icons"
-        ? (element.querySelector<HTMLButtonElement>("[aria-checked='true']") ?? element.querySelector<HTMLButtonElement>("button"))
-        : previous !== "menu" && page === "menu"
-          ? element.querySelector<HTMLButtonElement>(previous === "icons" ? "#context-menu-fav-icon" : "#context-menu-seven-zip")
-          : element.querySelector<HTMLButtonElement>("button");
-    focus?.focus({ preventScroll: true });
-  }, [menu.x, menu.y, page]);
+    element.querySelector("button")?.focus({ preventScroll: true });
+  }, [menu.x, menu.y]);
+
+  useLayoutEffect(() => {
+    const side = sidePanel.current;
+    if (!flyout || !side || !panel.current) return;
+    const bounds = panel.current.getBoundingClientRect();
+    const anchor = flyout.anchor.getBoundingClientRect();
+    const { width, height } = side.getBoundingClientRect();
+    const rightSpace = window.innerWidth - bounds.right;
+    const openRight = rightSpace >= width + 4 || rightSpace >= bounds.left;
+    const left = openRight ? bounds.right : bounds.left - width;
+    side.style.left = `${Math.max(4, Math.min(left, window.innerWidth - width - 4))}px`;
+    side.style.top = `${Math.max(4, Math.min(anchor.top - 5, window.innerHeight - height - 4))}px`;
+    if (flyout.focus) {
+      const selected = side.querySelector<HTMLButtonElement>("button[aria-checked='true']");
+      (selected ?? side.querySelector("button"))?.focus();
+    }
+  }, [flyout]);
 
   useEffect(() => {
     const onPointer = (event: PointerEvent) => {
-      if (!panel.current?.contains(event.target as Node)) {
+      if (!panel.current?.contains(event.target as Node) && !sidePanel.current?.contains(event.target as Node)) {
         close();
       }
     };
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (pageRef.current !== "menu") {
-          setPage("menu");
+        cancelHover();
+        if (flyout) {
+          flyout.anchor.focus({ preventScroll: true });
+          setFlyout(null);
           return;
         }
         close();
@@ -165,102 +195,141 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
     };
-  }, [close, menu.pane]);
-
-  const root = buildItems(menu, state, actions, dispatch);
-  const sevenZip = root.find((entry) => entry.id === "seven-zip");
-  const items = page === "seven-zip" && sevenZip?.kind === "item"
-    ? [item("back", "7-Zip", () => undefined, { icon: ArrowLeft, submenu: "menu" }), separator("back-sep"), ...(sevenZip.children ?? [])]
-    : root;
+  }, [close, menu.pane, flyout]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const buttons = Array.from(panel.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+    cancelHover();
+    if (flyout && event.key === "ArrowLeft") {
+      event.preventDefault();
+      flyout.anchor.focus({ preventScroll: true });
+      setFlyout(null);
+      return;
+    }
+    const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       buttons[(index + step + buttons.length) % buttons.length]?.focus();
     }
-    if (event.key === "ArrowRight" && page === "menu" && buttons[index]?.hasAttribute("aria-haspopup")) {
+    if (event.key === "ArrowRight" && buttons[index]?.hasAttribute("aria-haspopup")) {
       event.preventDefault();
       buttons[index].click();
     }
-    if (event.key === "ArrowLeft" && page !== "menu") {
-      event.preventDefault();
-      setPage("menu");
-    }
   };
 
+  const run = (entry: MenuAction) => {
+    close();
+    focusPane(menu.pane);
+    entry.run();
+  };
+
+  const renderRow = (entry: Item, index: number, rows: Item[]) => {
+    if (entry.kind === "separator") {
+      return index === 0 || rows[index - 1].kind === "separator" ? null : (
+        <div id={`context-menu-${entry.id}`} key={entry.id} role="separator" className="my-1 h-px bg-zinc-800" />
+      );
+    }
+    return (
+      <MenuButton
+        key={entry.id}
+        entry={entry}
+        expanded={entry.flyout ? parent === entry : undefined}
+        onHover={rows === items ? (anchor) => hover(entry, anchor) : undefined}
+        onFocus={() => {
+          if (rows === items && parent !== entry) setFlyout(null);
+        }}
+        onClick={(anchor) => {
+          cancelHover();
+          if (entry.flyout) setFlyout({ anchor, focus: true });
+          else run(entry);
+        }}
+      />
+    );
+  };
+
+  const menuStyle = "fixed z-50 max-h-[90vh] overflow-y-auto overscroll-contain rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm shadow-2xl select-none";
   return (
-    <div
-      id="context-menu"
-      ref={panel}
-      role="menu"
-      style={position}
-      onKeyDown={onKeyDown}
-      onContextMenu={(event) => event.preventDefault()}
-      className="fixed z-50 max-h-[90vh] min-w-56 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm shadow-2xl select-none"
-    >
-      {page === "icons" && menu.favorite?.itemId ? (
-        <SidebarIconMenu
-          path={menu.paths[0] ?? ""}
-          icon={
-            state.settings.favoriteGroups
-              .find((group) => group.id === menu.favorite?.groupId)
-              ?.items.find((entry) => entry.id === menu.favorite?.itemId)?.icon
-          }
-          onBack={() => setPage("menu")}
-          onPick={(icon) => {
-            const favorite = menu.favorite;
-            if (favorite?.itemId) {
-              actions.setFavoriteIcon(favorite.groupId, favorite.itemId, icon);
-            }
-            close();
-            focusPane(menu.pane);
-          }}
-        />
-      ) : (
-        items.map((entry, index) => {
-          if (entry.kind === "separator") {
-            return index === 0 || items[index - 1]?.kind === "separator" ? null : (
-              <div id={`context-menu-${entry.id}`} key={entry.id} role="separator" className="my-1 h-px bg-zinc-800" />
-            );
-          }
-          return (
-            <MenuButton
-              key={entry.id}
-              entry={entry}
-              onClick={() => {
-                if (entry.submenu) {
-                  setPage(entry.submenu);
-                  return;
-                }
+    <>
+      <div
+        id="context-menu"
+        ref={panel}
+        role="menu"
+        style={position}
+        onKeyDown={onKeyDown}
+        onScroll={() => {
+          cancelHover();
+          setFlyout(null);
+        }}
+        onContextMenu={(event) => event.preventDefault()}
+        className={cn(menuStyle, "min-w-56")}
+      >
+        {items.map(renderRow)}
+      </div>
+      {parent?.flyout && (
+        <div
+          key={parent.id}
+          id={`context-menu-${parent.id}-flyout`}
+          ref={sidePanel}
+          role="menu"
+          aria-labelledby={`context-menu-${parent.id}`}
+          onPointerEnter={cancelHover}
+          onKeyDown={onKeyDown}
+          onContextMenu={(event) => event.preventDefault()}
+          className={cn(menuStyle, "w-max max-w-[calc(100vw-8px)]")}
+        >
+          {parent.flyout === "icons" ? (
+            <SidebarIconMenu
+              path={menu.paths[0] ?? ""}
+              icon={
+                state.settings.favoriteGroups
+                  .find((group) => group.id === menu.favorite?.groupId)
+                  ?.items.find((entry) => entry.id === menu.favorite?.itemId)?.icon
+              }
+              onPick={(icon) => {
+                const favorite = menu.favorite;
+                if (favorite?.itemId) actions.setFavoriteIcon(favorite.groupId, favorite.itemId, icon);
                 close();
                 focusPane(menu.pane);
-                entry.run();
               }}
             />
-          );
-        })
+          ) : (
+            parent.flyout.map(renderRow)
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
-function MenuButton({ entry, onClick }: { entry: Extract<Item, { kind: "item" }>; onClick: () => void }) {
+type MenuButtonProps = {
+  entry: MenuAction;
+  expanded?: boolean;
+  onHover?: (anchor: HTMLButtonElement) => void;
+  onFocus?: () => void;
+  onClick: (anchor: HTMLButtonElement) => void;
+};
+
+function MenuButton({ entry, expanded, onHover, onFocus, onClick }: MenuButtonProps) {
   const Icon = entry.icon;
   const shell = useIcon(entry.iconPath || null);
+  const hasMenu = !!entry.flyout;
   return (
     <button
       id={`context-menu-${entry.id}`}
       type="button"
       role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={entry.checked}
-      aria-haspopup={entry.submenu && entry.submenu !== "menu" ? "menu" : undefined}
-      onClick={onClick}
+      aria-haspopup={hasMenu ? "menu" : undefined}
+      aria-expanded={expanded}
+      aria-controls={expanded ? `context-menu-${entry.id}-flyout` : undefined}
+      onPointerEnter={(event) => onHover?.(event.currentTarget)}
+      onFocus={onFocus}
+      onClick={(event) => onClick(event.currentTarget)}
       className={cn(
         "flex w-full items-center gap-2 px-3 py-1 text-left outline-none hover:bg-zinc-800 focus:bg-zinc-800",
         entry.danger ? "text-red-300" : "text-zinc-200",
+        expanded && "bg-zinc-800",
       )}
     >
       <span id={`context-menu-${entry.id}-icon-wrap`} className="flex size-4 shrink-0 items-center justify-center text-zinc-400">
@@ -275,7 +344,7 @@ function MenuButton({ entry, onClick }: { entry: Extract<Item, { kind: "item" }>
       <span id={`context-menu-${entry.id}-label`} className="flex-1 truncate">
         {entry.label}
       </span>
-      {entry.submenu && entry.submenu !== "menu" ? (
+      {hasMenu ? (
         <ChevronRight id={`context-menu-${entry.id}-chevron`} className="size-3.5 text-zinc-500" aria-hidden="true" />
       ) : entry.shortcut ? (
         <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-xs text-zinc-500">
@@ -312,8 +381,16 @@ function buildItems(
   const favorite = menu.favorite;
   const groups = state.settings.favoriteGroups;
 
+  const shortcutMenu = (target: string, here: "beside" | "inside") =>
+    item("create-shortcut", "Create Shortcut", () => undefined, {
+      flyout: [
+        item("create-shortcut-here", "Create Shortcut Here", () => void actions.createShortcutFor(pane, [target], here), { icon: Link2 }),
+        item("create-shortcut-desktop", "Create Shortcut on Desktop", () => void actions.createShortcutFor(pane, [target], "desktop"), { icon: Monitor }),
+      ],
+    });
+
   if (favorite && favorite.itemId === null) {
-    const entries = [
+    const entries: Item[] = [
       item("group-rename", "Rename group", () => dispatch({ type: "sidebarRename", target: { groupId: favorite.groupId, itemId: null } }), { icon: Pencil }),
       item("group-alias", "New alias…", () => actions.startAlias("", favorite.groupId), { icon: FolderSymlink }),
     ];
@@ -393,7 +470,7 @@ function buildItems(
       const itemId = favorite.itemId;
       items.push(separator("fav-sep"));
       items.push(item("fav-rename", "Rename alias", () => dispatch({ type: "sidebarRename", target: { groupId: favorite.groupId, itemId } }), { icon: Pencil }));
-      items.push(item("fav-icon", "Change icon", () => undefined, { icon: Palette, submenu: "icons" }));
+      items.push(item("fav-icon", "Change icon", () => undefined, { icon: Palette, flyout: "icons" }));
       const group = groups.find((each) => each.id === favorite.groupId);
       const position = group?.items.findIndex((each) => each.id === itemId) ?? -1;
       if (group && position > 0) {
@@ -432,12 +509,23 @@ function buildItems(
       if (hasReal) {
         items.push(item("add-to-basket", "Add to Drop Basket", () => dispatch({ type: "basketAdd", paths }), { icon: Inbox }));
       }
-      if (imagePaths.length > 0) {
-        items.push(separator("img-sep"));
-        items.push(item("image-to-webp", "Convert to WebP", () => void actions.convertImages({ paths: imagePaths, format: "webp" }), { icon: ImageIcon }));
-        items.push(item("image-to-png", "Convert to PNG", () => void actions.convertImages({ paths: imagePaths, format: "png" }), { icon: ImageIcon }));
-        items.push(item("image-to-jpg", "Convert to JPG", () => void actions.convertImages({ paths: imagePaths, format: "jpg", quality: 88 }), { icon: ImageIcon }));
-        items.push(item("image-resize", "Convert / Resize image…", () => actions.openImageConvert(imagePaths, "keep"), { icon: ImageIcon }));
+      const menus = state.settings.contextMenus;
+      const config = !single && menus.convertMultiple?.length ? menus.convertMultiple : menus.convert;
+      const converters: Item[] = [];
+      if (imagePaths.length) {
+        for (const format of ["webp", "png", "jpg"] as const) {
+          const id = `image-to-${format}`;
+          converters.push(item(id, builtinCommand(id)!.label, () => {
+            void actions.convertImages({ paths: imagePaths, format, ...(format === "jpg" ? { quality: 88 } : {}) });
+          }));
+        }
+        converters.push(item("image-resize", "Convert / Resize image…", () => actions.openImageConvert(imagePaths, "keep"), { icon: Settings2 }));
+      }
+      const files = paths.filter((path) => !isDir(path) && !isArchiveVirtualPath(path) && !isPlacePath(path));
+      const customs = files.length ? customRows({ ...menu, paths: files }, config, actions) : [];
+      const children = arrangeMenu(converters, config, customs);
+      if (children.length) {
+        items.push(separator("convert-sep"), item("convert", "Convert", () => undefined, { flyout: children }));
       }
       if (paths.every((path) => !isPlacePath(path) && !isArchiveVirtualPath(path) && parentPath(path))) {
         const children: Item[] = [];
@@ -456,7 +544,7 @@ function buildItems(
         add("add", "Add to archive…");
         add("sevenZip", "Compress to .7z");
         add("zip", "Compress to .zip");
-        items.push(item("seven-zip", "7-Zip", () => undefined, { submenu: "seven-zip", children }));
+        items.push(item("seven-zip", "7-Zip", () => undefined, { flyout: children }));
       }
       if (archivePaths.length > 0) {
         items.push(separator("arch-sep"));
@@ -521,9 +609,7 @@ function buildItems(
 
     items.push(separator("tools-sep"));
     if (single && menu.source === "pane" && !place && !isArchiveVirtualPath(single)) {
-      const target = single;
-      items.push(item("create-shortcut", "Create Shortcut", () => void actions.createShortcutFor(pane, [target], "beside")));
-      items.push(item("create-shortcut-desktop", "Create Shortcut on Desktop", () => void actions.createShortcutFor(pane, [target], "desktop")));
+      items.push(shortcutMenu(single, "beside"));
     }
     if (allFolders && !favorite) {
       if (paths.length === 1) {
@@ -612,8 +698,7 @@ function buildItems(
   items.push(item("toggle-sizes", "Show folder sizes", () => actions.toggleSetting("folderSizes"), { checked: settings.folderSizes }));
   items.push(separator("tools-sep"));
   if (!isArchiveVirtualPath(folder) && !isPlacePath(folder)) {
-    items.push(item("create-shortcut", "Create Shortcut", () => void actions.createShortcutFor(pane, [folder], "inside")));
-    items.push(item("create-shortcut-desktop", "Create Shortcut on Desktop", () => void actions.createShortcutFor(pane, [folder], "desktop")));
+    items.push(shortcutMenu(folder, "inside"));
   }
   items.push(item("alias", "Create alias…", () => actions.startAlias(folder), { icon: FolderSymlink }));
   items.push(item("copy-path", "Copy path", () => void actions.copyText(folder, "path"), { icon: ClipboardCopy, shortcut: "Ctrl+Shift+C" }));

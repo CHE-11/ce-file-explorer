@@ -98,6 +98,7 @@ impl Default for TransferManager {
 }
 
 struct JobLive {
+    reported_fraction: Option<f64>,
     current: String,
     files_done: u64,
     files_total: u64,
@@ -114,6 +115,7 @@ impl Default for JobLive {
     fn default() -> Self {
         let now = Instant::now();
         Self {
+            reported_fraction: None,
             current: String::new(),
             files_done: 0,
             files_total: 0,
@@ -169,7 +171,7 @@ impl JobControl {
                 bytes_done: live.bytes_done,
                 bytes_total: live.bytes_total,
                 bytes_per_second: live.speed,
-                fraction,
+                fraction: live.reported_fraction.unwrap_or(fraction),
                 aborted,
                 failed,
                 paused: self.paused.load(Ordering::Relaxed),
@@ -256,11 +258,37 @@ impl JobControl {
         self.emit_snapshot(false, false, false, None);
     }
 
+    #[cfg(test)]
+    pub fn archive_snapshot(&self) -> (Option<f64>, u64, String) {
+        let live = self.live.lock().unwrap();
+        (live.reported_fraction, live.bytes_total, live.current.clone())
+    }
+
+    // 7-Zip reports whole percentages, sometimes seconds apart. Use the
+    // elapsed time since compression began instead of instantaneous spikes.
+    pub fn archive_progress(&self, percent: u8, files: u64, current: &str, elapsed: Duration) {
+        {
+            let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+            let fraction = f64::from(percent) / 100.0;
+            live.reported_fraction = Some(fraction);
+            live.bytes_done = (live.bytes_total as f64 * fraction) as u64;
+            live.files_done = files.min(live.files_total);
+            live.speed = live.bytes_done as f64 / elapsed.as_secs_f64().max(0.1);
+            if !current.is_empty() {
+                live.current = current.to_owned();
+            }
+        }
+        self.emit_snapshot(false, false, false, None);
+    }
+
     pub fn finish(&self, aborted: bool, failed: bool, error: Option<String>) {
         {
             let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
             live.phase = "done".to_string();
             if !aborted && !failed {
+                if self.kind == "sevenZip" {
+                    live.reported_fraction = Some(1.0);
+                }
                 if live.bytes_total > 0 {
                     live.bytes_done = live.bytes_total;
                 }

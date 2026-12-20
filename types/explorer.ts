@@ -66,7 +66,7 @@ export type TransferPhase = "queued" | "measuring" | "running" | "paused" | "con
 export type TransferProgress = {
   id: number;
   phase: TransferPhase;
-  kind: "copy" | "move" | "extract" | "compress" | "delete" | "recycle";
+  kind: "copy" | "move" | "extract" | "compress" | "sevenZip" | "delete" | "recycle";
   dest: string;
   current: string;
   filesDone: number;

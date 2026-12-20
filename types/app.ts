@@ -48,10 +48,13 @@ export type ContextMenuEntry = {
 };
 
 /** What was right-clicked: one file, one folder (or empty space in an open folder), several items, or a sidebar drive or alias. */
-export type ContextMenuMode = "file" | "folder" | "multiple" | "sidebar";
+export type ContextMenuMode = "file" | "folder" | "multiple" | "sidebar" | "convert";
 
 /** One right-click menu per mode. An empty list keeps that built-in menu. */
-export type ContextMenus = Record<ContextMenuMode, ContextMenuEntry[]>;
+export type ContextMenus = Record<ContextMenuMode, ContextMenuEntry[]> & {
+  /** Separate legacy multi-file layout until the shared Convert menu is edited. */
+  convertMultiple?: ContextMenuEntry[];
+};
 
 /** `extension` matches the file's extension. `mime` matches the MIME type Windows associates with it. */
 export type IconOverrideMatch = "extension" | "mime";

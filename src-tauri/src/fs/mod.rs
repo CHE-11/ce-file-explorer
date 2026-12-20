@@ -14,8 +14,14 @@ pub mod shell;
 pub mod seven_zip;
 
 #[tauri::command]
-pub async fn shell_seven_zip(action: seven_zip::Action, paths: Vec<String>) -> Result<(), String> {
-    blocking(move || seven_zip::run(action, paths)).await
+pub async fn shell_seven_zip(
+    app: AppHandle,
+    manager: State<'_, Arc<transfer::TransferManager>>,
+    action: seven_zip::Action,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    let manager = Arc::clone(manager.inner());
+    blocking(move || seven_zip::run(action, paths, Some(&app), &manager)).await
 }
 pub mod transfer;
 pub mod watch;

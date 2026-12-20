@@ -1,6 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::transfer::TransferManager;
+mod compress;
+mod output_parser;
+
 #[derive(Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
@@ -49,7 +53,12 @@ fn output(parent: &Path, base: &str, extension: &str) -> Result<PathBuf, String>
     Err("Cannot find an unused 7-Zip output name.".into())
 }
 
-pub fn run(action: Action, paths: Vec<String>) -> Result<(), String> {
+pub fn run(
+    action: Action,
+    paths: Vec<String>,
+    app: Option<&tauri::AppHandle>,
+    manager: &TransferManager,
+) -> Result<(), String> {
     use Action::*;
     let paths: Vec<_> = paths.iter().map(Path::new).collect();
     let first = *paths.first().ok_or("Select at least one item.")?;
@@ -73,7 +82,6 @@ pub fn run(action: Action, paths: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
 
-    let gui = executable("7zG.exe")?;
     if adding {
         let parent = first.parent().ok_or("Missing destination folder.")?;
         let base = if paths.len() > 1 {
@@ -88,17 +96,19 @@ pub fn run(action: Action, paths: Vec<String>) -> Result<(), String> {
             stem(first)
         };
         let extension = if matches!(action, Zip) { ".zip" } else { ".7z" };
-        let mut command = Command::new(gui);
-        command.current_dir(parent).arg("a");
-        if matches!(action, Add) {
-            command.arg("-ad");
+        let dest = output(parent, &base, extension)?;
+        if !matches!(action, Add) {
+            return compress::run(app, manager, &dest, &paths);
         }
+        let mut command = Command::new(executable("7zG.exe")?);
         command
-            .arg("--")
-            .arg(output(parent, &base, extension)?)
+            .current_dir(parent)
+            .args(["a", "-ad", "--"])
+            .arg(dest)
             .args(paths);
         finish(&mut command)?;
     } else {
+        let gui = executable("7zG.exe")?;
         // Run sequentially so password and overwrite prompts never compete.
         for path in paths {
             let parent = path.parent().ok_or("Missing archive folder.")?;
@@ -139,6 +149,10 @@ fn finish(command: &mut Command) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run(action: Action, paths: Vec<String>) -> Result<(), String> {
+        super::run(action, paths, None, &TransferManager::default())
+    }
 
     #[test]
     fn rejects_invalid_selections_before_launch() {

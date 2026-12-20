@@ -97,6 +97,9 @@ function etaText(progress: TransferProgress, averageSpeed: number) {
 }
 
 function statsLine(progress: TransferProgress) {
+  if (progress.kind === "sevenZip" && !progress.bytesTotal) {
+    return progress.phase === "measuring" ? "Scanning files" : "7-Zip";
+  }
   if (progress.kind === "delete" && progress.phase === "measuring") return `${plural(progress.filesTotal, "item")} counted`;
   if (progress.kind === "delete" && progress.filesTotal > 0) {
     return `${formatCount(progress.filesDone)} of ${plural(progress.filesTotal, "item")} deleted`;
@@ -142,6 +145,7 @@ function titleOf(progress: TransferProgress) {
     }
     return progress.kind === "copy" ? "Copied" : progress.kind === "move" ? "Moved" : progress.kind === "extract" ? "Extracted" : "Compressed";
   }
+  if (progress.kind === "sevenZip") return "Compressing with 7-Zip";
   return progress.kind === "copy" ? "Copying" : progress.kind === "move" ? "Moving" : progress.kind === "extract" ? "Extracting" : "Compressing";
 }
 
@@ -150,7 +154,7 @@ function iconOf(progress: TransferProgress) {
     return Check;
   }
   if (isRemoval(progress)) return Trash2;
-  if (progress.kind === "extract" || progress.kind === "compress") {
+  if (progress.kind === "extract" || progress.kind === "compress" || progress.kind === "sevenZip") {
     return Archive;
   }
   return progress.kind === "copy" ? Copy : FolderInput;
@@ -503,7 +507,7 @@ export function ProgressPopup() {
           <div id="progress-popup-speed-row" className="mt-2.5 flex items-end justify-between gap-3">
             <div id="progress-popup-speed-block">
               <p id="progress-popup-speed-label" className="text-[10px] tracking-wide text-zinc-500 uppercase">
-                {measuring ? "Counted" : "Speed"}
+                {measuring ? "Counted" : progress.kind === "sevenZip" ? "Estimated speed" : "Speed"}
               </p>
               <p id="progress-popup-speed" className="text-xl leading-none font-semibold text-zinc-50 tabular-nums">
                 {measuring ? (progress.bytesTotal > 0 ? formatBytes(progress.bytesTotal) : "—") : isPaused ? "Paused" : formatSpeed(progress.bytesPerSecond)}
@@ -542,7 +546,7 @@ export function ProgressPopup() {
           </div>
           {running && !removal ? (
             <div id="progress-popup-controls" className="flex shrink-0 items-center gap-1">
-              {progress.phase === "running" || progress.phase === "paused" ? (
+              {progress.kind !== "sevenZip" && (progress.phase === "running" || progress.phase === "paused") ? (
                 <Button
                   id="progress-popup-pause"
                   variant="outline"
@@ -591,7 +595,7 @@ export function ProgressPopup() {
                     <span id={`progress-job-${p.id}-pct`} className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
                       {isRemoval(p) ? statsLine(p) : `${pct}%`}
                     </span>
-                    {!isRemoval(p) && (p.phase === "running" || p.phase === "paused") ? (
+                    {!isRemoval(p) && p.kind !== "sevenZip" && (p.phase === "running" || p.phase === "paused") ? (
                       <button
                         id={`progress-job-${p.id}-pause`}
                         type="button"
