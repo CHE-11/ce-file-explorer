@@ -46,7 +46,8 @@ import {
 import { groupIndex, withoutPlacesGroup } from "./places-group";
 import { listRecycleBin, restoreRecycleItems } from "./recycle-bin-client";
 import { applyRename } from "./rename-client";
-import { shellContextMenu, shellOpen, shellOpenTerminal, shellOpenWith, shellProperties, shellReveal } from "./shell-client";
+import type { SevenZipAction } from "../../../types/explorer";
+import { shellSevenZip, shellContextMenu, shellOpen, shellOpenTerminal, shellOpenWith, shellProperties, shellReveal } from "./shell-client";
 import { sidebarIcon, withoutSidebarIcon } from "./sidebar-icons";
 
 export type ExplorerActions = ReturnType<typeof createActions>;
@@ -1184,6 +1185,18 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         }
       } catch (error) {
         fail(error);
+      }
+    },
+
+    async sevenZip(action: SevenZipAction, paths: string[]) {
+      try {
+        await shellSevenZip(action, paths);
+      } catch (error) {
+        actions.fail(error);
+      } finally {
+        if (action !== "open" && action !== "test") {
+          refreshFolders(parentsOf(paths));
+        }
       }
     },
 

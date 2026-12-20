@@ -44,6 +44,38 @@ pnpm tauri dev
 
 `pnpm tauri dev` is the **Run Dev** task. It starts Vite on `http://localhost:1422` and opens the native window. `pnpm dev` only starts Vite. The webview URL is not a usable app: Tauri APIs exist only inside the native window.
 
+## Rust build storage
+
+The Windows executable links `ce_file_explorer_lib` as an `rlib`. For other desktop
+projects, check for mobile or native library consumers before removing `staticlib`
+and `cdylib`. Restore those crate types if adding such consumers.
+
+The dev profile in `src-tauri/Cargo.toml` keeps line numbers for application
+backtraces, omits dependency debug symbols and leaves incremental builds enabled
+by default. For full local variable inspection, set dev `debug = 2` temporarily.
+Remove the package override too if you need to step through dependencies.
+
+Before changing profiles, allow space for old and new artifacts to coexist.
+From the repository root, check the paths and preview debug cleanup with
+
+```powershell
+cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml |
+  ConvertFrom-Json | Select-Object target_directory, build_directory
+cargo clean --dry-run --profile dev --manifest-path src-tauri/Cargo.toml
+```
+
+Only remove debug artifacts once the paths are confirmed private to the project,
+all builds and dev sessions have stopped, and you accept a cold rebuild.
+Keep the release bundle intact. Build and publish scripts expect installers in
+`src-tauri/target/release/bundle/nsis`. Compare equivalent fresh builds using
+allocated disk space because Cargo can hard-link outputs under multiple names.
+
+In the Windows 1.0.31 development build, the executable, executable PDB and
+Rust library together went from 801 MiB to 188 MiB compared with the existing
+outputs. The two-job rebuild took 9m 02s. The old 1.33 GiB static library
+remained on disk and was no longer rebuilt. These are logical output sizes,
+not a measurement of free space recovered or incremental build speed.
+
 ## Build and update
 
 ```bash

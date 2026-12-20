@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowDown,
+  ArrowLeft,
   ArrowDownToLine,
   ArrowRightLeft,
   ArrowUp,
@@ -39,6 +40,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
+import type { SevenZipAction } from "../../../../types/explorer";
 import type { ContextMenuEntry, ContextMenuMode } from "../../../../types/app";
 import { builtinCommand, expandScript } from "../../lib/context-menu";
 import { IMAGE_EXTENSIONS } from "../../lib/entries";
@@ -50,6 +52,11 @@ import { useIcon } from "../../lib/icons";
 import { shellEject, shellRunProgram, shellRunScript } from "../../lib/shell-client";
 import { focusPane } from "./Pane";
 import { SidebarIconMenu } from "./SidebarIconMenu";
+
+// 7-Zip reads more formats than the explorer's built-in archive viewer.
+const SEVEN_ZIP_ARCHIVE = /\.(7z|zip|zipx|rar|tar|gz|tgz|bz2|tbz2?|xz|txz|lzma|zst|cab|iso|wim|arj|lzh|cpio|deb|rpm|jar|apk|dmg|vhdx?|xar)$/i;
+
+type MenuPage = "menu" | "icons" | "seven-zip";
 
 type Item =
   | {
@@ -63,7 +70,8 @@ type Item =
       checked?: boolean;
       danger?: boolean;
       /** Opens another page of this menu instead of running. */
-      submenu?: "icons";
+      submenu?: MenuPage;
+      children?: Item[];
       run: () => void;
     }
   | { kind: "separator"; id: string };
@@ -105,8 +113,8 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
   const { state, dispatch } = useExplorer();
   const actions = useExplorerActions();
   const panel = useRef<HTMLDivElement>(null);
-  const pageRef = useRef<"menu" | "icons">("menu");
-  const [page, setPage] = useState<"menu" | "icons">("menu");
+  const pageRef = useRef<MenuPage>("menu");
+  const [page, setPage] = useState<MenuPage>("menu");
   const [position, setPosition] = useState({ left: menu.x, top: menu.y });
 
   useLayoutEffect(() => {
@@ -124,8 +132,8 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
     const focus =
       page === "icons"
         ? (element.querySelector<HTMLButtonElement>("[aria-checked='true']") ?? element.querySelector<HTMLButtonElement>("button"))
-        : previous === "icons"
-          ? element.querySelector<HTMLButtonElement>("#context-menu-fav-icon")
+        : previous !== "menu" && page === "menu"
+          ? element.querySelector<HTMLButtonElement>(previous === "icons" ? "#context-menu-fav-icon" : "#context-menu-seven-zip")
           : element.querySelector<HTMLButtonElement>("button");
     focus?.focus({ preventScroll: true });
   }, [menu.x, menu.y, page]);
@@ -139,7 +147,7 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (pageRef.current === "icons") {
+        if (pageRef.current !== "menu") {
           setPage("menu");
           return;
         }
@@ -159,7 +167,11 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
     };
   }, [close, menu.pane]);
 
-  const items = buildItems(menu, state, actions, dispatch);
+  const root = buildItems(menu, state, actions, dispatch);
+  const sevenZip = root.find((entry) => entry.id === "seven-zip");
+  const items = page === "seven-zip" && sevenZip?.kind === "item"
+    ? [item("back", "7-Zip", () => undefined, { icon: ArrowLeft, submenu: "menu" }), separator("back-sep"), ...(sevenZip.children ?? [])]
+    : root;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const buttons = Array.from(panel.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
@@ -169,11 +181,11 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
       const step = event.key === "ArrowDown" ? 1 : -1;
       buttons[(index + step + buttons.length) % buttons.length]?.focus();
     }
-    if (event.key === "ArrowRight" && page === "menu" && document.activeElement?.id === "context-menu-fav-icon") {
+    if (event.key === "ArrowRight" && page === "menu" && buttons[index]?.hasAttribute("aria-haspopup")) {
       event.preventDefault();
-      setPage("icons");
+      buttons[index].click();
     }
-    if (event.key === "ArrowLeft" && page === "icons") {
+    if (event.key === "ArrowLeft" && page !== "menu") {
       event.preventDefault();
       setPage("menu");
     }
@@ -219,8 +231,8 @@ function MenuBody({ menu, close }: { menu: ContextMenuState; close: () => void }
               key={entry.id}
               entry={entry}
               onClick={() => {
-                if (entry.submenu === "icons") {
-                  setPage("icons");
+                if (entry.submenu) {
+                  setPage(entry.submenu);
                   return;
                 }
                 close();
@@ -244,6 +256,7 @@ function MenuButton({ entry, onClick }: { entry: Extract<Item, { kind: "item" }>
       type="button"
       role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={entry.checked}
+      aria-haspopup={entry.submenu && entry.submenu !== "menu" ? "menu" : undefined}
       onClick={onClick}
       className={cn(
         "flex w-full items-center gap-2 px-3 py-1 text-left outline-none hover:bg-zinc-800 focus:bg-zinc-800",
@@ -262,7 +275,7 @@ function MenuButton({ entry, onClick }: { entry: Extract<Item, { kind: "item" }>
       <span id={`context-menu-${entry.id}-label`} className="flex-1 truncate">
         {entry.label}
       </span>
-      {entry.submenu === "icons" ? (
+      {entry.submenu && entry.submenu !== "menu" ? (
         <ChevronRight id={`context-menu-${entry.id}-chevron`} className="size-3.5 text-zinc-500" aria-hidden="true" />
       ) : entry.shortcut ? (
         <span id={`context-menu-${entry.id}-shortcut`} className="pl-4 text-xs text-zinc-500">
@@ -425,6 +438,25 @@ function buildItems(
         items.push(item("image-to-png", "Convert to PNG", () => void actions.convertImages({ paths: imagePaths, format: "png" }), { icon: ImageIcon }));
         items.push(item("image-to-jpg", "Convert to JPG", () => void actions.convertImages({ paths: imagePaths, format: "jpg", quality: 88 }), { icon: ImageIcon }));
         items.push(item("image-resize", "Convert / Resize image…", () => actions.openImageConvert(imagePaths, "keep"), { icon: ImageIcon }));
+      }
+      if (paths.every((path) => !isPlacePath(path) && !isArchiveVirtualPath(path) && parentPath(path))) {
+        const children: Item[] = [];
+        const add = (action: SevenZipAction, label: string) =>
+          children.push(item(`seven-zip-${action}`, label, () => void actions.sevenZip(action, paths), { icon: Archive }));
+        if (paths.every((path) => !isDir(path) && SEVEN_ZIP_ARCHIVE.test(path))) {
+          if (single) {
+            add("open", "Open archive");
+            add("extract", "Extract files…");
+          }
+          add("here", "Extract here");
+          add("folder", single ? "Extract to named folder" : "Extract each to its own folder");
+          add("test", single ? "Test archive" : "Test archives");
+          children.push(separator("seven-zip-sep"));
+        }
+        add("add", "Add to archive…");
+        add("sevenZip", "Compress to .7z");
+        add("zip", "Compress to .zip");
+        items.push(item("seven-zip", "7-Zip", () => undefined, { submenu: "seven-zip", children }));
       }
       if (archivePaths.length > 0) {
         items.push(separator("arch-sep"));

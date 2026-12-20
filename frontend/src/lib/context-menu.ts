@@ -94,6 +94,7 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "image-resize", label: "Convert / Resize image…", group: "Image & Archive", icon: ImageIcon, modes: ["file", "multiple"] },
   { id: "extract-smart", label: "Extract here (smart)", group: "Image & Archive", icon: Archive, modes: ["file", "multiple"] },
   { id: "extract-to-folder", label: "Extract to folder", group: "Image & Archive", icon: Archive, modes: ["file", "multiple"] },
+  { id: "seven-zip", label: "7-Zip", group: "Image & Archive", icon: Archive, modes: ITEMS },
   { id: "compress-zip", label: "Compress to ZIP", group: "Image & Archive", icon: Archive, modes: ITEMS },
   { id: "delete", label: "Delete", group: "Edit", icon: Trash2, shortcut: "Del", danger: true, modes: ITEMS },
   { id: "delete-permanent", label: "Delete permanently", group: "Edit", icon: X, shortcut: "Shift+Del", danger: true, modes: ITEMS },

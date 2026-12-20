@@ -150,6 +150,8 @@ export type ClipboardFiles = {
   cut: boolean;
 };
 
+export type SevenZipAction = "open" | "extract" | "here" | "folder" | "test" | "add" | "sevenZip" | "zip";
+
 export type MenuResult = {
   /** Canonical verb of the chosen item, like `open`, `delete`, or `rename`. */
   verb: string | null;

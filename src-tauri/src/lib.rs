@@ -703,6 +703,7 @@ pub fn run() {
             fs::shell_context_menu,
             fs::shell_modifier_keys,
             fs::shell_run_program,
+            fs::shell_seven_zip,
             fs::shell_run_script,
             storage::commands::storage_drives,
             storage::commands::storage_measure,
