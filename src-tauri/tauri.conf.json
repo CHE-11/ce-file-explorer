@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ce-file-explorer",
-  "version": "1.0.32",
+  "version": "1.0.33",
   "identifier": "com.ce.file-explorer",
   "build": {
     "beforeDevCommand": "pnpm dev",
-    "devUrl": "http://localhost:1422",
+    "devUrl": "http://localhost:1424",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../frontend/dist"
   },

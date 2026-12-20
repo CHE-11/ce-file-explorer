@@ -42,7 +42,7 @@ pnpm install
 pnpm tauri dev
 ```
 
-`pnpm tauri dev` is the **Run Dev** task. It starts Vite on `http://localhost:1422` and opens the native window. `pnpm dev` only starts Vite. The webview URL is not a usable app: Tauri APIs exist only inside the native window.
+`pnpm tauri dev` is the **Run Dev** task. It starts Vite on `http://localhost:1424` and opens the native window. `pnpm dev` only starts Vite. The webview URL is not a usable app: Tauri APIs exist only inside the native window.
 
 ## Rust build storage
 
