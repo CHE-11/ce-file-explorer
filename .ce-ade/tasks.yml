@@ -32,29 +32,10 @@
   presentation:
     reveal: always
 
-"Bump":
-  command: "pnpm version:bump"
-  color: "#c49816"
-  group:
-    kind: build
-    isDefault: true
-  options:
-    cwd: "${workspaceFolder}"
-  presentation:
-    reveal: always
-
 "Build":
   command: "pnpm build:exe"
   color: "#35f835"
   group: build
-  options:
-    cwd: "${workspaceFolder}"
-  presentation:
-    reveal: always
-
-"Publish":
-  command: "pnpm publish:exe"
-  color: "#c084fc"
   options:
     cwd: "${workspaceFolder}"
   presentation:
@@ -79,3 +60,15 @@
   presentation:
     reveal: always
     close: true
+
+
+"Bump":
+  command: "pnpm version:bump"
+  color: "#c49816"
+  group:
+    kind: build
+    isDefault: true
+  options:
+    cwd: "${workspaceFolder}"
+  presentation:
+    reveal: always
