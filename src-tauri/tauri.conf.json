@@ -5,7 +5,7 @@
   "identifier": "com.ce.file-explorer",
   "build": {
     "beforeDevCommand": "pnpm dev",
-    "devUrl": "http://localhost:1424",
+    "devUrl": "http://localhost:1427",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../frontend/dist"
   },
