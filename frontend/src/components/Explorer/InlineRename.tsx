@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
+import { useExplorerActions } from "../../lib/explorer-actions";
 
 type InlineRenameProps = {
   id: string;
@@ -25,6 +26,7 @@ function copySuffix(value: string, isDir: boolean): { start: number; end: number
 
 /** Edits a name in place. Enter saves, Escape cancels, and leaving the field saves. */
 export function InlineRename({ id, name, isDir, onCommit, onCancel, className }: InlineRenameProps) {
+  const actions = useExplorerActions();
   const [value, setValue] = useState(name);
   const input = useRef<HTMLInputElement>(null);
   const done = useRef(false);
@@ -39,7 +41,7 @@ export function InlineRename({ id, name, isDir, onCommit, onCancel, className }:
     field.setSelectionRange(0, !isDir && dot > 0 ? dot : name.length);
   }, [name, isDir]);
 
-  const invalid = INVALID.test(value);
+  const invalid = INVALID.test(value) ? 'A name cannot contain < > : " / \\ | ? *' : undefined;
 
   const commit = () => {
     if (done.current) {
@@ -47,6 +49,7 @@ export function InlineRename({ id, name, isDir, onCommit, onCancel, className }:
     }
     done.current = true;
     if (invalid) {
+      actions.notify(invalid, "error");
       onCancel();
       return;
     }
@@ -60,8 +63,8 @@ export function InlineRename({ id, name, isDir, onCommit, onCancel, className }:
       value={value}
       spellCheck={false}
       aria-label="New name"
-      aria-invalid={invalid}
-      title={invalid ? 'A name cannot contain < > : " / \\ | ? *' : undefined}
+      aria-invalid={!!invalid}
+      title={invalid}
       onChange={(event) => setValue(event.target.value)}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}

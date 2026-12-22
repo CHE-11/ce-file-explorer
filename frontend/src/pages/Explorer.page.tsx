@@ -1,6 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { AppSettings, ExplorerSettings, LaunchRequest, PreviewPlacement } from "../../../types/app";
 import type { FsEntry } from "../../../types/explorer";
@@ -315,6 +315,12 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
   };
   const previewOnSide = settings.previewVisible && !previewBelow(session.panes.length, settings.previewPlacement);
   const updates = useAppUpdate();
+  const error = state.notice?.tone === "error" ? state.notice : null;
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => dispatch({ type: "notice", text: null }), 8000);
+    return () => window.clearTimeout(timer);
+  }, [error, dispatch]);
 
   return (
     <ExplorerContext.Provider value={contextValue}>
@@ -365,6 +371,19 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
         </div>
       </main>
       <ExplorerEffects />
+      {error && (
+        <div
+          key={error.id}
+          id="explorer-error"
+          role="alert"
+          className="fixed bottom-6 left-1/2 z-[200] flex w-max max-w-[min(32rem,90vw)] -translate-x-1/2 items-start gap-3 rounded-md border border-red-800 bg-red-950 px-3 py-2 text-sm text-red-100 shadow-lg"
+        >
+          <span className="max-h-[30vh] overflow-auto whitespace-pre-wrap wrap-anywhere">{error.text}</span>
+          <button aria-label="Dismiss error" className="shrink-0 rounded p-0.5 hover:bg-red-800" onClick={() => dispatch({ type: "notice", text: null })}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <ContextMenu />
       <DragLayer />
       <DropBasket />

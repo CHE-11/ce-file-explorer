@@ -591,7 +591,15 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
     async commitRename(tabId: string, path: string, name: string) {
       const trimmed = name.trim();
       dispatch({ type: "rename", tabId, path: null });
-      if (!trimmed || trimmed === nameOf(path)) {
+      if (name === nameOf(path)) {
+        return;
+      }
+      if (!trimmed) {
+        notify("A name can't be empty.", "error");
+        return;
+      }
+      if (trimmed.endsWith(".") || trimmed === nameOf(path)) {
+        notify(trimmed.endsWith(".") ? "A name can't end with a dot." : "Leading and trailing spaces are ignored.", "error");
         return;
       }
       try {
@@ -620,7 +628,7 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
           },
         });
       } catch (error) {
-        fail(error);
+        notify(`Couldn't rename "${nameOf(path)}". ${messageOf(error)}`, "error");
       }
     },
 
