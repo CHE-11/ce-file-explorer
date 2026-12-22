@@ -1,15 +1,19 @@
+import { save } from "@tauri-apps/plugin-dialog";
+import { QuickLookEditor, normalized, type EditorDocument } from "./QuickLookEditor";
+import { nameOf, samePath } from "../../lib/paths";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   Archive,
   ChevronLeft,
   ChevronRight,
-  ClipboardCopy,
   ExternalLink,
+  Eye,
   File,
   Folder,
   FolderOpen,
   Loader2,
   RotateCw,
+  Trash2,
   X,
   ZoomIn,
   ZoomOut,
@@ -34,7 +38,30 @@ import { focusPane } from "./Pane";
 const QUICKLOOK_TEXT_LIMIT = 512 * 1024;
 
 export function QuickLookModal() {
+  const { state } = useExplorer();
+  return state.quickLook ? <QuickLookSession /> : null;
+}
+
+function QuickLookSession() {
   const { state, dispatch } = useExplorer();
+  const [doc, setDoc] = useState<EditorDocument | null>(null);
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [previewing, setPreviewing] = useState(false);
+  const dirty = doc && doc.draft !== normalized(doc.original);
+
+  useEffect(() => {
+    if (doc && !previewing && !pending && !busy) {
+      document.getElementById("quick-look-input")?.focus();
+    }
+  }, [doc?.entry.path, previewing, pending, busy]);
+
+  const leave = (next: () => void) => {
+    if (busy || pending) return;
+    if (dirty) setPending(() => next);
+    else next();
+  };
   const actions = useExplorerActions();
   const quick = state.quickLook;
   const paneIndex = quick?.pane ?? 0;
@@ -58,7 +85,7 @@ export function QuickLookModal() {
 
   const focusedPath = data?.focused && entries.some((e) => e.path === data.focused) ? data.focused : (data?.selected[0] ?? entries[0]?.path ?? null);
   const currentIndex = focusedPath ? entries.findIndex((e) => e.path === focusedPath) : -1;
-  const entry = currentIndex >= 0 ? entries[currentIndex] : null;
+  const entry = doc?.entry ?? (currentIndex >= 0 ? entries[currentIndex] : null);
 
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -80,6 +107,41 @@ export function QuickLookModal() {
     window.setTimeout(() => focusPane(paneIndex), 0);
   };
 
+  const persist = async (asCopy = false, after?: () => void) => {
+    if (!doc || busy) return;
+    setPending(null);
+    if (!dirty && !asCopy) {
+      after?.();
+      return;
+    }
+    setBusy(true);
+    setNotice("");
+    try {
+      const path = asCopy ? await save({ defaultPath: doc.entry.path }) : doc.entry.path;
+      if (!path) return;
+      const text = !dirty ? doc.original : doc.original.includes("\r\n") ? doc.draft.replaceAll("\n", "\r\n") : doc.draft;
+      const size = await actions.saveDocument({
+        path, text, encoding: doc.encoding,
+        original: samePath(path, doc.entry.path) ? doc.original : null,
+      });
+      const name = nameOf(path);
+      const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+      setDoc({ ...doc, original: text, entry: { ...doc.entry, path, size, name, extension } });
+      setNotice("Saved");
+      after?.();
+    } catch (error) {
+      setNotice(String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openExternal = () => {
+    if (!entry) return;
+    close();
+    void actions.openEntry(paneIndex, entry);
+  };
+
   const step = (delta: number) => {
     if (!tab || entries.length === 0) {
       return;
@@ -87,7 +149,10 @@ export function QuickLookModal() {
     const base = currentIndex >= 0 ? currentIndex : 0;
     const nextIdx = (base + delta + entries.length) % entries.length;
     const nextEntry = entries[nextIdx];
-    if (nextEntry) {
+    if (nextEntry && nextEntry.path !== entry?.path) {
+      setDoc(null);
+      setNotice("");
+      setPreviewing(false);
       dispatch({ type: "select", tabId: tab.id, selected: [nextEntry.path], focused: nextEntry.path, anchor: nextEntry.path });
     }
   };
@@ -97,12 +162,26 @@ export function QuickLookModal() {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" || event.key === " ") {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
+      if (event.isComposing) return;
+      if (pending) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setPending(null);
+        }
         return;
       }
+      if (doc && event.ctrlKey && (event.key.toLowerCase() === "s" || event.key === "Enter")) {
+        event.preventDefault();
+        void persist(event.shiftKey && event.key !== "Enter", event.key === "Enter" ? close : undefined);
+        return;
+      }
+      if (event.key === "Escape" || (!doc && event.key === " ")) {
+        event.preventDefault();
+        event.stopPropagation();
+        leave(close);
+        return;
+      }
+      if (doc || event.target instanceof HTMLButtonElement) return;
       if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
         event.preventDefault();
         step(-1);
@@ -135,7 +214,7 @@ export function QuickLookModal() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [quick, entry, currentIndex, entries, paneIndex]);
+  });
 
   if (!quick || !entry) {
     return null;
@@ -155,7 +234,7 @@ export function QuickLookModal() {
       role="dialog"
       aria-modal="true"
       aria-label={`Quick Look: ${entry.name}`}
-      onClick={close}
+      onClick={() => leave(close)}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
     >
       <div
@@ -163,18 +242,55 @@ export function QuickLookModal() {
         onClick={(event) => event.stopPropagation()}
         className="flex h-[min(88vh,54rem)] w-[min(92vw,74rem)] flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
       >
-        <header id="quick-look-header" className="flex h-11 shrink-0 items-center gap-2 border-b border-zinc-800 px-3">
-          <FileIcon id="quick-look-icon" iconKey={iconKey(entry)} isDir={entry.isDir} className="size-4 shrink-0" />
-          <span id="quick-look-name" className="min-w-0 truncate text-sm font-medium text-zinc-100">
-            {entry.name}
-          </span>
-          <span id="quick-look-meta" className="shrink-0 text-xs text-zinc-500 tabular-nums">
-            {currentIndex >= 0 ? `${currentIndex + 1} / ${entries.length}` : ""}
-            {!entry.isDir ? ` · ${formatBytes(entry.size)}` : ""}
-            {dimensions ? ` · ${dimensions.width}×${dimensions.height}` : ""}
-          </span>
+        {pending && (
+          <div id="quick-look-prompt" role="alertdialog" aria-modal="true" aria-label="Unsaved changes"
+            className="flex flex-wrap items-center justify-center gap-2 border-b border-zinc-700 p-3 text-sm text-zinc-100">
+            Save changes to {entry.name}?
+            <Button id="quick-look-cancel" autoFocus onClick={() => setPending(null)}>Cancel</Button>
+            <Button id="quick-look-discard" onClick={() => { setPending(null); pending(); }}>Discard and Close</Button>
+            <Button id="quick-look-confirm" variant="primary" onClick={() => void persist(false, pending)}>Save and Close</Button>
+          </div>
+        )}
+        <header id="quick-look-header" inert={!!pending} className="grid min-h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-zinc-800 px-3 py-1">
+          <div id="quick-look-file" className="flex min-w-0 items-center gap-1">
+            <FileIcon id="quick-look-icon" iconKey={iconKey(entry)} isDir={entry.isDir} className="mr-1 size-4 shrink-0" />
+            <span id="quick-look-name" title={entry.name} className="truncate text-sm font-medium text-zinc-100">
+              {entry.name}
+            </span>
+            <Button
+              id="quick-look-open"
+              variant="ghost"
+              size="xs"
+              className="size-6 shrink-0 p-0"
+              aria-label="Open externally"
+              title={doc ? "Open externally" : "Open externally (Enter)"}
+              onClick={() => leave(openExternal)}
+            >
+              <ExternalLink id="quick-look-open-icon" className="size-3.5" />
+            </Button>
+            {!entry.isDir && (
+              <span id="quick-look-meta" className="hidden shrink-0 text-xs text-zinc-500 tabular-nums md:inline">
+                {formatBytes(entry.size)}
+                {dimensions ? ` · ${dimensions.width}×${dimensions.height}` : ""}
+              </span>
+            )}
+          </div>
 
-          <div id="quick-look-actions" className="ml-auto flex shrink-0 items-center gap-1">
+          <div id="quick-look-navigation" className="flex items-center gap-1">
+            <Button id="quick-look-prev" variant="ghost" size="sm" title={doc ? "Previous item" : "Previous item (Left/Up)"} onClick={() => leave(() => step(-1))}>
+              <ChevronLeft id="quick-look-prev-icon" className="size-4" />
+            </Button>
+            {currentIndex >= 0 && (
+              <span id="quick-look-position" className="text-xs text-zinc-400 tabular-nums">
+                {currentIndex + 1} / {entries.length}
+              </span>
+            )}
+            <Button id="quick-look-next" variant="ghost" size="sm" title={doc ? "Next item" : "Next item (Right/Down)"} onClick={() => leave(() => step(1))}>
+              <ChevronRight id="quick-look-next-icon" className="size-4" />
+            </Button>
+          </div>
+
+          <div id="quick-look-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-1">
             {isImage ? (
               <>
                 <Button id="quick-look-zoom-out" variant="ghost" size="sm" title="Zoom out (-)" onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.25).toFixed(2)))}>
@@ -191,41 +307,70 @@ export function QuickLookModal() {
                 </Button>
               </>
             ) : null}
-            {isMarkdown ? (
+            {doc ? (
+              <>
+                {busy || notice === "Saved" ? <span id="quick-look-status" role="status" className="text-xs text-zinc-400">{busy ? "Saving…" : notice}</span> : null}
+                {isMarkdown && (
+                  <Button
+                    id="quick-look-preview"
+                    size="sm"
+                    variant={previewing ? "primary" : "outline"}
+                    className="size-7 p-0"
+                    aria-label="Markdown preview"
+                    aria-pressed={previewing}
+                    title={previewing ? "Return to editor" : "Preview Markdown"}
+                    onClick={() => setPreviewing(!previewing)}
+                  >
+                    <Eye id="quick-look-preview-icon" className="size-4" />
+                  </Button>
+                )}
+                <Button
+                  id="quick-look-discard-changes"
+                  size="sm"
+                  variant="outline"
+                  className="size-7 p-0 enabled:hover:text-red-300"
+                  aria-label="Discard changes"
+                  title="Discard changes"
+                  disabled={busy || !dirty}
+                  onClick={() => {
+                    setDoc({ ...doc, draft: normalized(doc.original) });
+                    setNotice("");
+                    if (!previewing) document.getElementById("quick-look-input")?.focus();
+                  }}
+                >
+                  <Trash2 id="quick-look-discard-changes-icon" className="size-4" />
+                </Button>
+                <Button id="quick-look-save" size="sm" variant="primary" title="Ctrl+S" disabled={busy || !dirty} onClick={() => void persist()}>Save</Button>
+              </>
+            ) : isMarkdown ? (
               <Button id="quick-look-md-toggle" variant="outline" size="sm" title="Toggle Rendered/Raw (T)" onClick={() => setRawMd((v) => !v)}>
                 {rawMd ? "Rendered" : "Raw"}
               </Button>
             ) : null}
-            <Button id="quick-look-prev" variant="ghost" size="sm" title="Previous item (Left/Up)" onClick={() => step(-1)}>
-              <ChevronLeft id="quick-look-prev-icon" className="size-4" />
-            </Button>
-            <Button id="quick-look-next" variant="ghost" size="sm" title="Next item (Right/Down)" onClick={() => step(1)}>
-              <ChevronRight id="quick-look-next-icon" className="size-4" />
-            </Button>
-            <Button id="quick-look-copy" variant="ghost" size="sm" title="Copy path" onClick={() => void actions.copyText(entry.path, "path")}>
-              <ClipboardCopy id="quick-look-copy-icon" className="size-3.5" />
-            </Button>
-            <Button
-              id="quick-look-open"
-              variant="outline"
-              size="sm"
-              title="Open (Enter)"
-              onClick={() => {
-                close();
-                void actions.openEntry(paneIndex, entry);
-              }}
-            >
-              <ExternalLink id="quick-look-open-icon" className="size-3.5" />
-              Open
-            </Button>
-            <Button id="quick-look-close" variant="ghost" size="sm" title="Close (Space / Esc)" onClick={close}>
+            <Button id="quick-look-close" variant="secondary" size="sm" title={doc ? "Close (Esc)" : "Close (Space / Esc)"} onClick={() => leave(close)}>
               <X id="quick-look-close-icon" className="size-4" />
+              Close
             </Button>
           </div>
         </header>
 
-        <div id="quick-look-body" className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950">
-          {entry.isDir ? (
+        {notice && notice !== "Saved" && <p id="quick-look-save-error" role="alert" className="px-4 py-2 text-sm text-red-300">{notice}</p>}
+        <div id="quick-look-body" inert={!!pending} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950">
+          {doc ? (
+            <>
+              {previewing && isMarkdown && (
+                <div id="quick-look-draft-preview" className="h-full w-full overflow-auto px-6 py-4">
+                  <MarkdownView idPrefix="quick-look" source={doc.draft} />
+                </div>
+              )}
+              <div id="quick-look-source" className={cn("h-full w-full", previewing && isMarkdown && "hidden")}>
+                <QuickLookEditor draft={doc.draft} locked={busy} onChange={(draft) => {
+                  setDoc({ ...doc, draft });
+                  setNotice("");
+                }} />
+              </div>
+            </>
+          ) : entry.isDir ? (
             <div id="quick-look-folder" className="flex flex-col items-center gap-3 p-8 text-center">
               <FileIcon id="quick-look-folder-icon" iconKey={iconKey(entry)} isDir className="size-20" />
               <p id="quick-look-folder-path" className="max-w-lg break-all text-sm text-zinc-200">
@@ -275,7 +420,7 @@ export function QuickLookModal() {
               dragRef={dragRef}
             />
           ) : (
-            <QuickLookText entry={entry} rawMd={rawMd} />
+            <QuickLookText key={entry.path} onEdit={setDoc} entry={entry} rawMd={rawMd} />
           )}
         </div>
       </div>
@@ -464,7 +609,7 @@ function QuickLookArchive({
   );
 }
 
-function QuickLookText({ entry, rawMd }: { entry: FsEntry; rawMd: boolean }) {
+function QuickLookText({ entry, rawMd, onEdit }: { entry: FsEntry; rawMd: boolean; onEdit: (doc: EditorDocument) => void }) {
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const thumb = useThumbnail(splitArchivePath(entry.path) ? null : entry.path, 512, entry.modified);
@@ -478,7 +623,11 @@ function QuickLookText({ entry, rawMd }: { entry: FsEntry; rawMd: boolean }) {
     void loader
       .then((res) => {
         if (live) {
-          setPreview(res);
+          if (!virtual && !entry.link && !res.binary && !res.truncated && res.encoding) {
+            onEdit({ entry, original: res.text, draft: normalized(res.text), encoding: res.encoding });
+          } else {
+            setPreview(res);
+          }
         }
       })
       .catch((err) => {
@@ -512,10 +661,13 @@ function QuickLookText({ entry, rawMd }: { entry: FsEntry; rawMd: boolean }) {
     );
   }
 
+  const reason = preview.truncated ? "Partial preview" : splitArchivePath(entry.path) ? "Archive entry" : entry.link ? "Linked file" : "Unsupported encoding";
+  const banner = <p id="quick-look-read-only" className="mb-2 text-xs text-amber-300">{reason} · Read only</p>;
   const isMd = entry.extension === "md" || entry.extension === "markdown";
   if (isMd && !rawMd) {
     return (
       <div id="quick-look-md-scroll" className="h-full w-full overflow-y-auto px-6 py-4">
+        {banner}
         <MarkdownView idPrefix="quick-look" source={preview.text} />
       </div>
     );
@@ -526,6 +678,7 @@ function QuickLookText({ entry, rawMd }: { entry: FsEntry; rawMd: boolean }) {
 
   return (
     <div id="quick-look-text-scroll" className="h-full w-full overflow-auto p-4">
+      {banner}
       <pre id="quick-look-text-pre" className="m-0 font-mono text-xs leading-5 text-zinc-200 select-text">
         {lines.map((line, idx) => (
           <div id={`quick-look-line-${idx}`} key={idx} className="flex">

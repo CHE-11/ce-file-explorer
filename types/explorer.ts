@@ -130,7 +130,18 @@ export type ContentTypeResult = {
   mime: string | null;
 };
 
+export type TextEncoding = "Utf8" | "Utf8Bom" | "Utf16Le" | "Utf16Be";
+
+export type TextSave = {
+  path: string;
+  encoding: TextEncoding;
+  text: string;
+  /** Exact decoded source, or null for a destination chosen in Save As. */
+  original: string | null;
+};
+
 export type TextPreview = {
+  encoding: TextEncoding | null;
   text: string;
   truncated: boolean;
   binary: boolean;

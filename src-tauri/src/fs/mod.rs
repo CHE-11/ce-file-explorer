@@ -240,6 +240,11 @@ pub async fn fs_create_file(parent: String, name: String) -> Result<String, Stri
 }
 
 #[tauri::command]
+pub async fn fs_save_text(path: String, text: String, encoding: preview::TextEncoding, original: Option<String>) -> Result<u64, String> {
+    blocking(move || ops::save_text(&path, &text, encoding, original.as_deref())).await
+}
+
+#[tauri::command]
 pub async fn fs_write_text(parent: String, name: String, text: String) -> Result<String, String> {
     blocking(move || ops::write_text(&parent, &name, &text)).await
 }

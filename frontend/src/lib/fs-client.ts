@@ -15,6 +15,7 @@ import type {
   KnownFolder,
   OpResult,
   TextPreview,
+  TextSave,
   TransferConflict,
   TransferProgress,
 } from "../../../types/explorer";
@@ -161,6 +162,10 @@ export function loadCustomIcon(path: string) {
 
 export function loadThumbnail(path: string, size: number) {
   return invoke<string | null>("fs_thumbnail", { path, size });
+}
+
+export function saveText(request: TextSave) {
+  return invoke<number>("fs_save_text", { ...request });
 }
 
 export function readText(path: string, maxBytes?: number) {

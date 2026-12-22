@@ -174,6 +174,39 @@ pub fn write_text(parent: &str, name: &str, text: &str) -> Result<String, String
     Ok(target)
 }
 
+pub fn save_text(path: &str, text: &str, encoding: super::preview::TextEncoding, original: Option<&str>) -> Result<u64, String> {
+    use std::{fs, io::Write, sync::atomic::{AtomicU64, Ordering}};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let target = std::path::PathBuf::from(walk::long_path(&normalize_path(path)));
+    let temp = target.with_file_name(format!(".ce-edit-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let describe = |e| crate::storage::remove::describe(&e);
+    let bytes = encoding.encode(text);
+    let mut file = fs::File::create_new(&temp).map_err(describe)?;
+    let result = (|| {
+        file.write_all(&bytes).and_then(|_| file.sync_all()).map_err(describe)?;
+        drop(file);
+        if let Some(before) = original {
+            let expected = encoding.encode(before);
+            let conflict = "File changed or disappeared on disk. Use Save As to keep your edits.";
+            if fs::metadata(&target).map_err(|_| conflict)?.len() != expected.len() as u64
+                || fs::read(&target).map_err(describe)? != expected {
+                return Err(conflict.to_owned());
+            }
+        }
+        if let Ok(meta) = fs::symlink_metadata(&target) {
+            if !meta.is_file() || meta.permissions().readonly() {
+                return Err("Cannot replace this file. Use Save As.".to_owned());
+            }
+        }
+        fs::rename(&temp, &target).map_err(describe)?;
+        Ok(bytes.len() as u64)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
+
 /// Copies one file into `parent` under `name`. An existing name gets ` (2)`, ` (3)`, and so on.
 pub fn copy_as(source: &str, parent: &str, name: &str) -> Result<String, String> {
     let name = check_name(name)?;
@@ -483,6 +516,22 @@ pub fn transfer(
 #[cfg(test)]
 mod tests {
     use super::{Transfer, check_name, copy_name, plan};
+
+    #[test]
+    fn editor_saves_exact_path_and_rejects_stale_content() {
+        use crate::fs::preview::TextEncoding::Utf16Be;
+        let dir = std::env::temp_dir().join(format!("ce-edit-test-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("test.txt");
+        let name = path.to_str().unwrap();
+        super::save_text(name, "old", Utf16Be, None).unwrap();
+        super::save_text(name, "new\r\n", Utf16Be, Some("old")).unwrap();
+        assert!(super::save_text(name, "bad", Utf16Be, Some("old")).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), Utf16Be.encode("new\r\n"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn names_follow_windows_rules() {

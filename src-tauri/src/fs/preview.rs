@@ -7,10 +7,44 @@ use serde::Serialize;
 const DEFAULT_PREVIEW_BYTES: usize = 256 * 1024;
 const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, serde::Deserialize, Serialize, PartialEq)]
+pub enum TextEncoding {
+    Utf8,
+    Utf8Bom,
+    Utf16Le,
+    Utf16Be,
+}
+
+impl TextEncoding {
+    pub fn encode(self, text: &str) -> Vec<u8> {
+        match self {
+            Self::Utf8 => text.as_bytes().to_vec(),
+            Self::Utf8Bom => [b"\xef\xbb\xbf".as_slice(), text.as_bytes()].concat(),
+            Self::Utf16Le => std::iter::once(0xfeff).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect(),
+            Self::Utf16Be => std::iter::once(0xfeff).chain(text.encode_utf16()).flat_map(u16::to_be_bytes).collect(),
+        }
+    }
+}
+
+fn editable_encoding(bytes: &[u8], text: &str, truncated: bool) -> Option<TextEncoding> {
+    if truncated || text.contains('\0') {
+        return None;
+    }
+    let encoding = match bytes {
+        [0xff, 0xfe, ..] => TextEncoding::Utf16Le,
+        [0xfe, 0xff, ..] => TextEncoding::Utf16Be,
+        [0xef, 0xbb, 0xbf, ..] => TextEncoding::Utf8Bom,
+        _ => TextEncoding::Utf8,
+    };
+    // Lossy preview decoding must never become an editable document.
+    (encoding.encode(text) == bytes).then_some(encoding)
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextPreview {
     pub text: String,
+    pub encoding: Option<TextEncoding>,
     /// True when the file is longer than what was read.
     pub truncated: bool,
     /// True when the start of the file looks like binary data.
@@ -38,6 +72,7 @@ pub fn read_text(path: &str, max_bytes: Option<usize>) -> Result<TextPreview, St
         decode(&bytes)
     };
     Ok(TextPreview {
+        encoding: editable_encoding(&bytes, &text, truncated),
         text,
         truncated,
         binary,
@@ -201,7 +236,19 @@ unsafe extern "system" {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, looks_binary};
+    use super::{decode, looks_binary, editable_encoding, TextEncoding};
+
+    #[test]
+    fn editing_requires_complete_lossless_text() {
+        for enc in [TextEncoding::Utf8, TextEncoding::Utf8Bom, TextEncoding::Utf16Le, TextEncoding::Utf16Be] {
+            let bytes = enc.encode("hello \u{1f30e}\r\n");
+            assert_eq!(editable_encoding(&bytes, &decode(&bytes), false), Some(enc));
+            assert_eq!(editable_encoding(&bytes, &decode(&bytes), true), None);
+        }
+        for bytes in [&[0xff][..], &[0xff, 0xfe, 1], &[0, 1]] {
+            assert!(editable_encoding(bytes, &decode(bytes), false).is_none());
+        }
+    }
 
     #[test]
     fn text_decodes_from_common_encodings() {

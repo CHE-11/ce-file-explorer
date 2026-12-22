@@ -673,6 +673,7 @@ pub fn run() {
             fs::fs_create_folder,
             fs::fs_create_file,
             fs::fs_write_text,
+            fs::fs_save_text,
             fs::fs_download_url,
             fs::fs_extract_media,
             fs::fs_copy_as,

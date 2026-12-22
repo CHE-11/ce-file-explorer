@@ -1,6 +1,6 @@
 import { useMemo, useRef, type Dispatch } from "react";
 import type { ExplorerSettings, FavoriteGroup } from "../../../types/app";
-import type { FsEntry, ImageFormat, ImageTransformRequest, TabLocation } from "../../../types/explorer";
+import type { FsEntry, ImageFormat, ImageTransformRequest, TabLocation, TextSave } from "../../../types/explorer";
 import { compressZip, extractArchiveEntries, extractArchiveSmart, extractArchiveTemp } from "./archive-client";
 import { activeTab, newId, useExplorer, type ExplorerAction, type ExplorerState } from "./explorer-store";
 import { plural } from "./format";
@@ -23,6 +23,7 @@ import {
   templatesDir,
   transformImages,
   writeNewFile,
+  saveText,
 } from "./fs-client";
 import { messageOf } from "./message";
 import type { UndoEntry } from "./operation-history";
@@ -287,6 +288,12 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
 
     forward(pane: number) {
       dispatch({ type: "history", pane, delta: 1 });
+    },
+
+    async saveDocument(request: TextSave) {
+      const size = await saveText(request);
+      refreshFolders([parentPath(request.path)]);
+      return size;
     },
 
     refresh(pane: number) {

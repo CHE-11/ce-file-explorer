@@ -442,6 +442,7 @@ pub fn read_archive_text(
     let probe = &bytes[..bytes.len().min(8192)];
     if probe.contains(&0) {
         return Ok(TextPreview {
+            encoding: None,
             text: String::new(),
             truncated: false,
             binary: true,
@@ -449,6 +450,7 @@ pub fn read_archive_text(
         });
     }
     Ok(TextPreview {
+        encoding: None,
         text: String::from_utf8_lossy(&bytes).into_owned(),
         truncated,
         binary: false,
