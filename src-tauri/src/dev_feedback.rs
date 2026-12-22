@@ -4,24 +4,30 @@
 //! in `target/ce-file-explorer-dev.json`. Release builds keep the command registered and
 //! reject every push, and they do not listen.
 
+#[cfg(any(debug_assertions, test))]
 use std::io::{Read, Write};
+#[cfg(any(debug_assertions, test))]
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+#[cfg(any(debug_assertions, test))]
 use std::path::Path;
 #[cfg(debug_assertions)]
 use std::path::PathBuf;
+#[cfg(any(debug_assertions, test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(any(debug_assertions, test))]
 use std::time::Duration;
 
 use serde_json::Value;
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 const FEEDBACK_PORT: u16 = 1428;
-#[cfg(debug_assertions)]
 const MAX_SNAPSHOT_BYTES: usize = 512 * 1024;
+#[cfg(any(debug_assertions, test))]
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const EMPTY_BODY: &str = r#"{"ready":false}"#;
 
+#[cfg(any(debug_assertions, test))]
 static BOUND: AtomicBool = AtomicBool::new(false);
 
 pub struct DevFeedback {
@@ -30,6 +36,7 @@ pub struct DevFeedback {
 }
 
 impl DevFeedback {
+    #[cfg(any(debug_assertions, test))]
     pub fn enabled() -> Self {
         Self {
             enabled: true,
@@ -61,6 +68,7 @@ impl DevFeedback {
         Ok(())
     }
 
+    #[cfg(any(debug_assertions, test))]
     pub fn current(&self) -> String {
         self.lock().clone()
     }
@@ -108,6 +116,7 @@ pub fn clear_port_file() {
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 pub fn start(feedback: Arc<DevFeedback>) -> Result<(), String> {
     #[cfg(not(debug_assertions))]
     {
@@ -166,6 +175,7 @@ fn accept_loop(listener: TcpListener, feedback: Arc<DevFeedback>, token: String)
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 fn serve_client(mut stream: TcpStream, feedback: &DevFeedback, token: &str) -> std::io::Result<()> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
@@ -181,6 +191,7 @@ fn serve_client(mut stream: TcpStream, feedback: &DevFeedback, token: &str) -> s
     write_json(&mut stream, status, &body)
 }
 
+#[cfg(any(debug_assertions, test))]
 fn read_headers(stream: &mut TcpStream) -> std::io::Result<String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 1024];
@@ -206,6 +217,7 @@ fn read_headers(stream: &mut TcpStream) -> std::io::Result<String> {
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
+#[cfg(any(debug_assertions, test))]
 fn route(raw: &str, feedback: &DevFeedback, token: &str) -> (u16, String) {
     let mut lines = raw.split("\r\n");
     let Some(request) = lines.next() else {
@@ -238,6 +250,7 @@ fn route(raw: &str, feedback: &DevFeedback, token: &str) -> (u16, String) {
     (200, feedback.current())
 }
 
+#[cfg(any(debug_assertions, test))]
 fn bearer_matches(value: &str, token: &str) -> bool {
     let Some((scheme, rest)) = value.split_once(' ') else {
         return false;
@@ -256,6 +269,7 @@ fn bearer_matches(value: &str, token: &str) -> bool {
     diff == 0
 }
 
+#[cfg(any(debug_assertions, test))]
 fn write_json(stream: &mut TcpStream, status: u16, body: &str) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
@@ -275,6 +289,7 @@ fn write_json(stream: &mut TcpStream, status: u16, body: &str) -> std::io::Resul
     stream.flush()
 }
 
+#[cfg(any(debug_assertions, test))]
 fn write_port_file(path: &Path, port: u16, token: &str, pid: u32) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;

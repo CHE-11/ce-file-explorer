@@ -574,9 +574,13 @@ fn separate_dev_instance(context: &mut tauri::Context<tauri::Wry>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut context = tauri::generate_context!();
+    let context = tauri::generate_context!();
     #[cfg(all(windows, debug_assertions))]
-    separate_dev_instance(&mut context);
+    let context = {
+        let mut context = context;
+        separate_dev_instance(&mut context);
+        context
+    };
 
     let builder = tauri::Builder::default();
     // Registered first so a second launch hands its folder to this window and exits.
