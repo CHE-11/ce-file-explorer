@@ -790,7 +790,7 @@ function customRows(menu: ContextMenuState, config: ContextMenuEntry[], actions:
       const program = entry.target.trim();
       rows.push(
         item(entry.id, entry.label.trim() || "Open in", () => {
-          void shellRunProgram(program, paths).catch((error) => actions.fail(error));
+          void shellRunProgram(program, paths, entry.arguments).catch((error) => actions.fail(error));
         }, { icon: ExternalLink, iconPath: program }),
       );
     } else if (entry.kind === "script") {

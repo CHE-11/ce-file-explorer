@@ -44,6 +44,8 @@ export type ContextMenuEntry = {
   label: string;
   /** A program path for Open in, or a command line for a script. */
   target: string;
+  /** Optional program arguments before the selected paths. */
+  arguments?: string;
   enabled: boolean;
 };
 

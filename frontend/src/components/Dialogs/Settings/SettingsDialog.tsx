@@ -83,7 +83,7 @@ function sameExplorer(left: ExplorerSettings, right: ExplorerSettings) {
 }
 
 export function SettingsDialog({ open, onClose, onSaved, lastCheck, updateChecking = false, onCheckForUpdates }: SettingsDialogProps) {
-  const { state: live } = useExplorer();
+  const { state: live, dispatch } = useExplorer();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<SettingsTab>("general");
@@ -362,7 +362,7 @@ export function SettingsDialog({ open, onClose, onSaved, lastCheck, updateChecki
   const dirty = appearanceDirty || explorerDirty;
 
   const tabs = (
-    <div id="settings-tabs" role="tablist" aria-label="Settings sections" className="flex gap-1">
+    <div id="settings-tabs" role="tablist" aria-label="Settings sections" className="flex flex-wrap gap-1">
       {TABS.map((entry) => {
         const selected = tab === entry.id;
         return (
@@ -384,6 +384,19 @@ export function SettingsDialog({ open, onClose, onSaved, lastCheck, updateChecki
           </button>
         );
       })}
+      <button
+        id="settings-tab-context-menu-editor"
+        type="button"
+        aria-haspopup="dialog"
+        disabled={busy || live.contextMenuEditor}
+        onClick={() => {
+          requestClose();
+          dispatch({ type: "contextMenuEditor", open: true });
+        }}
+        className="-mb-px border-b-2 border-transparent px-3 py-3 text-sm text-zinc-400 hover:text-zinc-200 disabled:opacity-50"
+      >
+        Context Menu Editor
+      </button>
     </div>
   );
 

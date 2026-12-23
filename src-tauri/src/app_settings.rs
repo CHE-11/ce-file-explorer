@@ -575,7 +575,7 @@ impl ContextMenus {
         }
         let mut background = std::mem::take(&mut self.background);
         normalize_context_rows(&mut background);
-        let mut existing_keys: std::collections::HashSet<(String, String, String)> = self
+        let mut existing_keys: std::collections::HashSet<_> = self
             .folder
             .iter()
             .filter(|entry| matches!(entry.kind.as_str(), "open" | "script"))
@@ -584,6 +584,7 @@ impl ContextMenus {
                     entry.kind.clone(),
                     entry.label.clone(),
                     entry.target.clone(),
+                    entry.arguments.clone(),
                 )
             })
             .collect();
@@ -598,6 +599,7 @@ impl ContextMenus {
                 entry.kind.clone(),
                 entry.label.clone(),
                 entry.target.clone(),
+                entry.arguments.clone(),
             );
             if existing_keys.insert(key) && existing_ids.insert(entry.id.clone()) {
                 extra_customs.push(entry);
@@ -615,6 +617,7 @@ impl ContextMenus {
                     builtin: (*id).into(),
                     label: String::new(),
                     target: String::new(),
+                    arguments: String::new(),
                     enabled: true,
                 })
                 .collect();
@@ -624,6 +627,7 @@ impl ContextMenus {
                 builtin: String::new(),
                 label: String::new(),
                 target: String::new(),
+                arguments: String::new(),
                 enabled: true,
             });
         }
@@ -683,7 +687,13 @@ pub struct ContextMenuEntry {
     pub builtin: String,
     pub label: String,
     pub target: String,
+    #[serde(skip_serializing_if = "String::is_empty", deserialize_with = "program_arguments")]
+    pub arguments: String,
     pub enabled: bool,
+}
+
+fn program_arguments<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    Ok(JsonValue::deserialize(input)?.as_str().unwrap_or_default().to_owned())
 }
 
 impl Default for ContextMenuEntry {
@@ -694,6 +704,7 @@ impl Default for ContextMenuEntry {
             builtin: String::new(),
             label: String::new(),
             target: String::new(),
+            arguments: String::new(),
             enabled: true,
         }
     }
@@ -2073,6 +2084,18 @@ mod tests {
         let mut again: ExplorerFile = serde_json::from_str(&raw).unwrap();
         again.normalize();
         assert_eq!(again, file);
+    }
+
+    #[test]
+    fn open_in_arguments_round_trip() {
+        let rows: Vec<super::ContextMenuEntry> = serde_json::from_str(
+            r#"[{"kind":"open"},{"kind":"open","arguments":"--safe-mode"},{"kind":"open","arguments":42}]"#,
+        ).unwrap();
+        assert_eq!(rows[0].arguments, "");
+        assert_eq!(rows[1].arguments, "--safe-mode");
+        assert_eq!(rows[2].arguments, "");
+        let saved = serde_json::to_string(&rows).unwrap();
+        assert_eq!(serde_json::from_str::<Vec<super::ContextMenuEntry>>(&saved).unwrap(), rows);
     }
 
     #[test]

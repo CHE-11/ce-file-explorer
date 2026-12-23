@@ -384,7 +384,7 @@ function CustomFields({ index, entry, onChange }: { index: number; entry: Contex
           </div>
           {openIn ? (
             <p id={`${prefix}-open-hint`} className="text-[11px] leading-4 text-zinc-500">
-              The selected items are passed to the program.
+              Arguments come before the selected paths. Use double quotes around values with spaces.
             </p>
           ) : (
             <>
@@ -413,6 +413,22 @@ function CustomFields({ index, entry, onChange }: { index: number; entry: Contex
             </>
           )}
         </div>
+        {openIn ? (
+          <>
+            <label id={`${prefix}-arguments-label`} htmlFor={`${prefix}-arguments`} className="pt-1.5 text-xs font-medium text-zinc-400">
+              Arguments
+            </label>
+            <input
+              id={`${prefix}-arguments`}
+              value={entry.arguments ?? ""}
+              placeholder="--safe-mode"
+              spellCheck={false}
+              aria-describedby={`${prefix}-open-hint`}
+              onChange={(event) => onChange({ arguments: event.target.value })}
+              className="h-8 min-w-0 rounded-md border border-zinc-700 bg-zinc-950 px-2 font-mono text-xs text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-sky-500"
+            />
+          </>
+        ) : null}
       </div>
     </div>
   );

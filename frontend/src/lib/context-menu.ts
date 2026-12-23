@@ -263,7 +263,7 @@ export function sameContextMenu(a: ContextMenuEntry[], b: ContextMenuEntry[]) {
     a.length === b.length &&
     a.every((entry, index) => {
       const other = b[index];
-      return entry.id === other.id && entry.kind === other.kind && entry.builtin === other.builtin && entry.label === other.label && entry.target === other.target && entry.enabled === other.enabled;
+      return entry.id === other.id && entry.kind === other.kind && entry.builtin === other.builtin && entry.label === other.label && entry.target === other.target && (entry.arguments ?? "") === (other.arguments ?? "") && entry.enabled === other.enabled;
     })
   );
 }
@@ -296,6 +296,7 @@ export function normalizeContextMenu(value: ContextMenuEntry[] | undefined): Con
       builtin,
       label: typeof entry.label === "string" ? entry.label.trim() : "",
       target: typeof entry.target === "string" ? entry.target : "",
+      arguments: typeof entry.arguments === "string" ? entry.arguments : undefined,
       enabled: entry.enabled !== false,
     };
     if (
@@ -303,6 +304,7 @@ export function normalizeContextMenu(value: ContextMenuEntry[] | undefined): Con
       cleaned.builtin !== entry.builtin ||
       cleaned.label !== entry.label ||
       cleaned.target !== entry.target ||
+      cleaned.arguments !== entry.arguments ||
       cleaned.enabled !== entry.enabled
     ) {
       changed = true;
@@ -388,13 +390,14 @@ export function normalizeContextMenus(value: ContextMenus | undefined, legacy: C
   }
   if (groupConverters(next)) changed = true;
   if (backgroundRows.length > 0) {
-    const existingKeys = new Set(next.folder.filter((entry) => entry.kind === "open" || entry.kind === "script").map((entry) => `${entry.kind}:${entry.label}:${entry.target}`));
+    const customKey = (entry: ContextMenuEntry) => JSON.stringify([entry.kind, entry.label, entry.target, entry.arguments ?? ""]);
+    const existingKeys = new Set(next.folder.filter((entry) => entry.kind === "open" || entry.kind === "script").map(customKey));
     const existingIds = new Set(next.folder.map((entry) => entry.id));
     const extraCustoms = backgroundRows.filter((entry) => {
       if (entry.kind !== "open" && entry.kind !== "script") {
         return false;
       }
-      const key = `${entry.kind}:${entry.label}:${entry.target}`;
+      const key = customKey(entry);
       if (existingKeys.has(key) || existingIds.has(entry.id)) {
         return false;
       }

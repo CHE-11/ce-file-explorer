@@ -243,7 +243,7 @@ export function CommandPalette() {
         if (!row.enabled || !row.target.trim() || (row.kind !== "script" && row.kind !== "open")) {
           continue;
         }
-        const key = `${row.kind}:${row.label}:${row.target}`;
+        const key = JSON.stringify([row.kind, row.label, row.target, row.arguments || ""]);
         if (seenScripts.has(key)) {
           continue;
         }
@@ -253,12 +253,12 @@ export function CommandPalette() {
         items.push({
           id: `script:${row.id}`,
           title: row.label.trim() || row.target,
-          subtitle: row.target,
+          subtitle: row.arguments ? `${row.target} ${row.arguments}` : row.target,
           category: "Scripts",
           icon: SquareTerminal,
           run: () => {
             if (row.kind === "open") {
-              void shellRunProgram(row.target.trim(), targetPaths).catch((err) => actions.fail(err));
+              void shellRunProgram(row.target.trim(), targetPaths, row.arguments).catch((err) => actions.fail(err));
             } else {
               const expanded = expandScript(row.target, targetPaths, folder);
               void shellRunScript(expanded).catch((err) => actions.fail(err));

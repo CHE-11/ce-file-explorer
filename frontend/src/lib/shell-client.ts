@@ -38,8 +38,33 @@ export function modifierKeys() {
   return invoke<ModifierKeys>("shell_modifier_keys");
 }
 
-/** Starts a program with the selected paths. Used by Open in rows. */
-export function shellRunProgram(program: string, args: string[]) {
+/** Split only the user's options. Selected paths are already separate arguments. */
+export async function shellRunProgram(program: string, paths: string[], options = "") {
+  const args: string[] = [];
+  let quoted = false;
+  let value = "";
+  let started = false;
+  for (const [token] of options.matchAll(/\\*"|[ \t]+|[^"\\ \t]+|\\+/g)) {
+    if (!quoted && /^[ \t]/.test(token)) {
+      if (started) args.push(value);
+      value = "";
+      started = false;
+      continue;
+    }
+    started = true;
+    if (token.endsWith('"')) {
+      // Windows treats pairs of backslashes before a quote as literal slashes.
+      const slashes = token.length - 1;
+      value += "\\".repeat(Math.floor(slashes / 2));
+      if (slashes % 2) value += '"';
+      else quoted = !quoted;
+    } else {
+      value += token;
+    }
+  }
+  if (quoted) throw new Error("Close the double quote in the program arguments.");
+  if (started) args.push(value);
+  args.push(...paths);
   return invoke<void>("shell_run_program", { program, args });
 }
 
