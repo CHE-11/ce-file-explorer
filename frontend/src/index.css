@@ -524,6 +524,20 @@ body {
   height: 0;
 }
 
+/* Let WebView2 use the custom scrollbar height within the tab strip. */
+.pane-tabs {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.pane-tabs::-webkit-scrollbar {
+  height: 3px;
+}
+
+.pane-tabs::-webkit-scrollbar-thumb {
+  border: 0;
+}
+
 /* The path bar scrolls, but the bar itself stays hidden. The global scrollbar rules would otherwise draw it. */
 .path-scroll {
   scrollbar-width: none;

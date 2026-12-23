@@ -146,7 +146,7 @@ export function PaneTabs({ idPrefix, paneIndex, pane, active, onActivate, onClos
       data-tab-strip=""
       data-tab-pane={paneIndex}
       className={cn(
-        "flex h-8 shrink-0 items-end gap-0.5 overflow-x-auto border-b border-zinc-800 bg-zinc-900 px-1 [scrollbar-width:none]",
+        "pane-tabs flex h-8 shrink-0 items-end gap-0.5 overflow-x-auto overflow-y-hidden border-b border-zinc-800 bg-zinc-900 px-1",
         dropTarget === paneIndex && "bg-sky-950",
       )}
     >
