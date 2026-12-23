@@ -5,6 +5,7 @@
 //! move, and link, is what lets Explorer and other apps accept the files.
 
 use std::path::Path;
+#[cfg(windows)]
 use std::sync::Once;
 
 use serde::Serialize;

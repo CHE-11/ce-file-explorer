@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+#[cfg(windows)]
 use super::ops::{self, OpResult};
 use crate::storage::walk;
 
