@@ -946,7 +946,7 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
       dispatch({ type: "openTab", pane, location: { kind: "search", path: scope ?? "" } });
     },
 
-    toggleSetting(key: "showHidden" | "showSystem" | "showExtensions" | "folderSizes" | "foldersOnTop" | "previewVisible" | "confirmDelete") {
+    toggleSetting(key: "showHidden" | "showSystem" | "showExtensions" | "folderSizes" | "showDownloadActivity" | "foldersOnTop" | "previewVisible" | "confirmDelete") {
       saveSettings((settings) => ({ ...settings, [key]: !settings[key] }));
     },
 

@@ -14,6 +14,7 @@ export type FileViewProps = {
   measuring: boolean;
   active: boolean;
   showExtensions: boolean;
+  showDownloadActivity: boolean;
   /** The folder this view shows, for drops onto empty space. */
   dropFolder: string | null;
   emptyText: string;

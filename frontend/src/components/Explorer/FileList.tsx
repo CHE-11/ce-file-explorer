@@ -12,6 +12,7 @@ import { MarqueeBox, useMarqueeSelect, type MarqueeRect } from "../../lib/marque
 import { pathKey } from "../../lib/paths";
 import { listVariant, type ListVariant } from "../../lib/views";
 import { AgeCell } from "./AgeCell";
+import { DownloadActivity, isPartialDownload } from "./DownloadActivity";
 import { FileIcon } from "./FileIcon";
 import { LinkBadge } from "./LinkBadge";
 import { InlineRename } from "./InlineRename";
@@ -302,6 +303,7 @@ export function FileList(props: FileListProps) {
               const isSelected = selected.has(entry.path);
               const size = entrySize(entry, sizes);
               const tall = tallRow(entry);
+              const partial = props.showDownloadActivity && isPartialDownload(entry);
               return (
                 <div
                   id={rowId}
@@ -345,6 +347,7 @@ export function FileList(props: FileListProps) {
                               <FileIcon id={`${cellId}-icon`} iconKey={iconKey(entry)} extension={entry.extension} isDir={entry.isDir} style={{ width: layout.iconSize, height: layout.iconSize }} />
                             ) : null}
                             <LinkBadge id={`${cellId}-link`} entry={entry} />
+                            {partial && <DownloadActivity id={`${cellId}-download`} />}
                             {renaming === entry.path ? (
                               <InlineRename
                                 id={`${cellId}-rename`}
@@ -377,7 +380,7 @@ export function FileList(props: FileListProps) {
                       case "size":
                         return (
                           <span id={cellId} key={column.id} role="gridcell" className={cn("truncate px-2 text-xs tabular-nums text-zinc-300", alignClass)}>
-                            {size >= 0 ? formatBytes(size) : entry.isDir && measuring ? "…" : ""}
+                            {partial ? "Partial" : size >= 0 ? formatBytes(size) : entry.isDir && measuring ? "…" : ""}
                           </span>
                         );
                       case "age":

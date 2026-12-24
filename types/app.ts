@@ -97,6 +97,7 @@ export type ExplorerSettings = {
   showExtensions: boolean;
   /** Measure folders and show their size in the Size column. */
   folderSizes: boolean;
+  showDownloadActivity: boolean;
   confirmDelete: boolean;
   defaultView: ExplorerView;
   /** One to three panes side by side. */

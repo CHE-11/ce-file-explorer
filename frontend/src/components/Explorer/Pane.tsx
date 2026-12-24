@@ -606,6 +606,7 @@ export function Pane({ index }: { index: number }) {
     measuring,
     active,
     showExtensions: settings.showExtensions,
+    showDownloadActivity: settings.showDownloadActivity,
     dropFolder: tab.kind === "folder" && !isArchiveVirtualPath(tab.path) ? tab.path : null,
     emptyText,
     viewRef,

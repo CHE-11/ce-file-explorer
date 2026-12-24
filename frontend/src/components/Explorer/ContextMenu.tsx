@@ -699,6 +699,7 @@ function buildItems(
   items.push(item("toggle-hidden", "Show hidden items", () => actions.toggleSetting("showHidden"), { checked: settings.showHidden, shortcut: "Ctrl+H" }));
   items.push(item("toggle-extensions", "Show file extensions", () => actions.toggleSetting("showExtensions"), { checked: settings.showExtensions }));
   items.push(item("toggle-sizes", "Show folder sizes", () => actions.toggleSetting("folderSizes"), { checked: settings.folderSizes }));
+  items.push(item("toggle-downloads", "Show download activity", () => actions.toggleSetting("showDownloadActivity"), { checked: settings.showDownloadActivity }));
   items.push(separator("tools-sep"));
   if (!isArchiveVirtualPath(folder) && !isPlacePath(folder)) {
     items.push(shortcutMenu(folder, "inside"));

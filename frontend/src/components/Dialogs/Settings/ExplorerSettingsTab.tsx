@@ -94,6 +94,9 @@ export function ExplorerSettingsTab({ busy, settings, onChange }: ExplorerSettin
             onChange={(next) => set("foldersOnTop", next)}
           />
         </SettingRow>
+        <SettingRow id="explorer-settings-downloads" title="Show download activity" description="Shows a spinner for incomplete browser downloads, including paused downloads.">
+          <Switch id="explorer-settings-downloads-switch" label="Show download activity" checked={settings.showDownloadActivity} disabled={busy} onChange={(next) => set("showDownloadActivity", next)} />
+        </SettingRow>
         <SettingRow id="explorer-settings-folder-sizes" title="Folder sizes" description="Measures each folder in view and shows its size. Large folders take a moment.">
           <Switch id="explorer-settings-folder-sizes-switch" label="Folder sizes" checked={settings.folderSizes} disabled={busy} onChange={(next) => set("folderSizes", next)} />
         </SettingRow>

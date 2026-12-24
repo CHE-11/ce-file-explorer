@@ -9,6 +9,7 @@ import { iconKey, useThumbnail } from "../../lib/icons";
 import { MarqueeBox, useMarqueeSelect, type MarqueeRect } from "../../lib/marquee";
 import { pathKey } from "../../lib/paths";
 import { FileIcon } from "./FileIcon";
+import { DownloadActivity, isPartialDownload, partialDownloadLabel } from "./DownloadActivity";
 import { LinkBadge } from "./LinkBadge";
 import { InlineRename } from "./InlineRename";
 import type { FileViewProps } from "./view-props";
@@ -144,13 +145,14 @@ function Tile({
   const wantsThumb = !entry.isDir && !entry.cloudOnly && THUMBNAIL_EXTENSIONS.has(entry.extension);
   const thumbnail = useThumbnail(wantsThumb ? entry.path : null, THUMB_SIZE * 2, entry.modified);
   const key = iconKey(entry);
+  const partial = props.showDownloadActivity && isPartialDownload(entry);
   return (
     <div
       id={id}
       role="gridcell"
       aria-selected={selected}
       data-select-item=""
-      title={`${entry.name}${entry.isDir ? "" : `\n${formatBytes(entry.size)}`}`}
+      title={entry.isDir ? entry.name : `${entry.name}\n${partial ? partialDownloadLabel : formatBytes(entry.size)}`}
       data-drop-path={entry.isDir ? entry.path : undefined}
       style={{ width: TILE_WIDTH }}
       onPointerDown={(event) => props.onItemPointerDown(event, entry)}
@@ -177,6 +179,7 @@ function Tile({
           <FileIcon id={`${id}-glyph`} iconKey={key} extension={entry.extension} isDir={entry.isDir} className="size-12" />
         )}
         <LinkBadge id={`${id}-link`} entry={entry} tile />
+        {partial && <DownloadActivity id={`${id}-download`} tile />}
         {entry.cloudOnly ? <Cloud id={`${id}-cloud`} className="absolute bottom-0 right-0 size-4 text-sky-400" aria-label="Online only" /> : null}
       </div>
       {renaming ? (

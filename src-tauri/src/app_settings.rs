@@ -350,6 +350,7 @@ pub struct ExplorerFile {
     pub show_extensions: bool,
     /// Measure folders and show their size in the Size column.
     pub folder_sizes: bool,
+    pub show_download_activity: bool,
     pub confirm_delete: bool,
     /// `details` or `grid` for a newly opened tab.
     pub default_view: String,
@@ -730,6 +731,7 @@ impl Default for ExplorerFile {
             show_system: false,
             show_extensions: true,
             folder_sizes: false,
+            show_download_activity: true,
             confirm_delete: true,
             default_view: DEFAULT_VIEW.into(),
             pane_count: DEFAULT_PANE_COUNT,
@@ -2016,6 +2018,16 @@ mod tests {
         assert_eq!(saved.clone().normalize(), saved);
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn download_activity_defaults_on_and_preserves_opt_out() {
+        let mut file: ExplorerFile = serde_json::from_str("{}").unwrap();
+        assert!(file.show_download_activity);
+        file.show_download_activity = false;
+        let saved = serde_json::to_value(file).unwrap();
+        assert_eq!(saved["showDownloadActivity"], false);
+        assert!(!serde_json::from_value::<ExplorerFile>(saved).unwrap().show_download_activity);
     }
 
     #[test]
