@@ -14,7 +14,7 @@ import {
   onDeepSearchDone,
   onDeepSearchProgress,
 } from "../../../lib/deep-search-client";
-import { deletePaths } from "../../../lib/fs-client";
+import { deleteCancellationMessage, deletePaths } from "../../../lib/fs-client";
 import { messageOf } from "../../../lib/message";
 import { storageDrives } from "../../../lib/storage-client";
 import { useConfirm } from "../../../lib/use-confirm";
@@ -360,6 +360,11 @@ export function DeepSearch({ scope, initialQuery = "", onQueryChange, onNavigate
     setDeleteNote(null);
     try {
       const result = await deletePaths(paths, permanent);
+      if (result.cancelled) {
+        setDeleteNote(deleteCancellationMessage(result));
+        if (result.failedCount) setNotice(deleteCancellationMessage(result));
+        return;
+      }
       const failed = new Set(result.failed.map((each) => each.path.toLowerCase()));
       const gone = paths.filter((path) => !failed.has(path.toLowerCase()));
       const keep = (hit: DeepSearchHit) => !gone.some((path) => samePathOrInside(hit.path, path));

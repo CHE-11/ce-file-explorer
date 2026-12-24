@@ -1,0 +1,17 @@
+{
+  "skill_name": "tailwind",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Tailwind misses my runtime color class in production. How should I write it?",
+      "expected_output": "Maps allowed colors to complete detectable classes and checks the built CSS.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "A focus ring disappears only in dark mode. How do I isolate the Tailwind issue?",
+      "expected_output": "Inspects variant activation and computed styles and verifies keyboard focus across themes.",
+      "files": []
+    }
+  ]
+}

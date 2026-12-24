@@ -14,6 +14,7 @@ import {
   createFolder,
   createShortcut,
   deletePaths,
+  deleteCancellationMessage,
   expandPath,
   knownFolders,
   movePaths,
@@ -83,6 +84,9 @@ function shortcutFileName(path: string) {
 
 function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAction>) {
   const notify = (text: string, tone: "info" | "error" = "info") => dispatch({ type: "notice", text, tone });
+  const reportCancellation = (result: Awaited<ReturnType<typeof deletePaths>>) => {
+    notify(deleteCancellationMessage(result), result.failedCount ? "error" : "info");
+  };
   const fail = (error: unknown) => notify(messageOf(error), "error");
 
   const paneAt = (index?: number) => {
@@ -517,6 +521,7 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
         try {
           const result = await deletePaths(paths, permanent);
           refreshFolders(parentsOf(paths));
+          if (result.cancelled) return reportCancellation(result);
           if (!permanent && result.removed > 0) {
             const opId = newId();
             dispatch({
@@ -1300,7 +1305,11 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
           redoEntry = { ...entry };
         } else if (entry.kind === "create" || entry.kind === "copy") {
           const paths = entry.kind === "create" ? entry.paths : entry.created;
-          await deletePaths(paths, false);
+          const result = await deletePaths(paths, false);
+          if (result.cancelled) {
+            refreshFolders(parentsOf(paths));
+            return reportCancellation(result);
+          }
           for (const p of paths) {
             const parent = parentPath(p);
             if (parent) {
@@ -1417,7 +1426,11 @@ function createActions(read: () => ExplorerState, dispatch: Dispatch<ExplorerAct
           }
           undoEntry = { id: entry.id, timestamp: Date.now(), label: entry.label, kind: "copy", created: entry.paths };
         } else if (entry.kind === "copy") {
-          await deletePaths(entry.created, false);
+          const result = await deletePaths(entry.created, false);
+          if (result.cancelled) {
+            refreshFolders(parentsOf(entry.created));
+            return reportCancellation(result);
+          }
           for (const p of entry.created) {
             const parent = parentPath(p);
             if (parent) {

@@ -102,6 +102,12 @@ export function deletePaths(paths: string[], permanent: boolean) {
   return invoke<RemoveResult>("fs_delete", { paths, permanent });
 }
 
+export function deleteCancellationMessage(result: RemoveResult) {
+  if (!result.failedCount) return "Delete cancelled";
+  const first = result.failed[0];
+  return `Delete cancelled. Could not restore ${result.failedCount} item(s). ${first ? `${first.path}: ${first.reason}` : "Check the Recycle Bin."}`;
+}
+
 export function createFolder(parent: string, name: string) {
   return invoke<string>("fs_create_folder", { parent, name });
 }

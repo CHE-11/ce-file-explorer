@@ -97,6 +97,9 @@ function etaText(progress: TransferProgress, averageSpeed: number) {
 }
 
 function statsLine(progress: TransferProgress) {
+  if (progress.kind === "recycle" && progress.aborted) {
+    return progress.failed ? "Check the Recycle Bin" : "No items left deleted";
+  }
   if (progress.kind === "sevenZip" && !progress.bytesTotal) {
     return progress.phase === "measuring" ? "Scanning files" : "7-Zip";
   }
@@ -120,6 +123,7 @@ function statsLine(progress: TransferProgress) {
 function titleOf(progress: TransferProgress) {
   if (progress.kind === "delete" && progress.phase === "measuring") return "Counting items to delete";
   if (isRemoval(progress)) {
+    if (progress.aborted) return progress.failed ? "Some items could not be restored" : "Delete cancelled";
     if (progress.failed) return "Some items could not be removed";
     if (progress.phase === "done") return progress.kind === "delete" ? "Deleted" : "Recycled";
     return progress.kind === "delete" ? "Deleting permanently" : "Moving to Recycle Bin";
@@ -226,7 +230,7 @@ function SpeedChart({ samples }: { samples: number[] }) {
   );
 }
 
-/** Shared progress for file operations. Only queued transfers support pause and cancel. */
+/** Shared progress for file operations. */
 export function ProgressPopup() {
   const [jobs, setJobs] = useState<Map<number, JobRecord>>(() => new Map());
   const [parallel, setParallel] = useState(false);
@@ -363,10 +367,20 @@ export function ProgressPopup() {
   const running = progress.phase !== "done";
   const isPaused = progress.phase === "paused" || progress.paused === true;
   const ratio = progress.bytesTotal > 0 ? progress.bytesDone / progress.bytesTotal : progress.fraction;
-  const percent = removal && !running && !progress.failed ? 100 : Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+  const percent = progress.aborted ? 0 : removal && !running && !progress.failed ? 100 : Math.round(Math.min(1, Math.max(0, ratio)) * 100);
   const averageSpeed = primary.samples.reduce((total, sample) => total + sample, 0) / primary.samples.length;
   const eta = etaText(progress, averageSpeed);
   const Icon = iconOf(progress);
+
+  const cancel = (id: number) => {
+    const mark = (cancelling: boolean) => setJobs((prev) => {
+      const job = prev.get(id);
+      if (!job || job.progress.phase === "done") return prev;
+      return new Map(prev).set(id, { ...job, cancelling });
+    });
+    mark(true);
+    void cancelTransferJob(id).catch(() => mark(false));
+  };
 
   const toggleParallel = () => {
     const next = !parallel;
@@ -544,9 +558,9 @@ export function ProgressPopup() {
               </p>
             ) : null}
           </div>
-          {running && !removal ? (
+          {running && progress.kind !== "delete" ? (
             <div id="progress-popup-controls" className="flex shrink-0 items-center gap-1">
-              {progress.kind !== "sevenZip" && (progress.phase === "running" || progress.phase === "paused") ? (
+              {!removal && progress.kind !== "sevenZip" && (progress.phase === "running" || progress.phase === "paused") ? (
                 <Button
                   id="progress-popup-pause"
                   variant="outline"
@@ -562,17 +576,8 @@ export function ProgressPopup() {
                 variant="outline"
                 size="sm"
                 disabled={primary.cancelling}
-                onClick={() => {
-                  setJobs((prev) => {
-                    const next = new Map(prev);
-                    const rec = next.get(progress.id);
-                    if (rec) {
-                      next.set(progress.id, { ...rec, cancelling: true });
-                    }
-                    return next;
-                  });
-                  void cancelTransferJob(progress.id);
-                }}
+                title={removal ? "Cancel and restore recycled items" : "Cancel"}
+                onClick={() => cancel(progress.id)}
               >
                 {primary.cancelling ? "Cancelling" : "Cancel"}
               </Button>
@@ -606,12 +611,13 @@ export function ProgressPopup() {
                         {paused ? <Play id={`progress-job-${p.id}-pause-icon`} className="size-3" /> : <Pause id={`progress-job-${p.id}-pause-icon`} className="size-3" />}
                       </button>
                     ) : null}
-                    {!isRemoval(p) && p.phase !== "done" ? (
+                    {p.kind !== "delete" && p.phase !== "done" ? (
                       <button
                         id={`progress-job-${p.id}-cancel`}
                         type="button"
-                        title="Cancel"
-                        onClick={() => void cancelTransferJob(p.id)}
+                        title={isRemoval(p) ? "Cancel and restore recycled items" : "Cancel"}
+                        disabled={job.cancelling}
+                        onClick={() => cancel(p.id)}
                         className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
                       >
                         <X id={`progress-job-${p.id}-cancel-icon`} className="size-3" />
@@ -619,7 +625,7 @@ export function ProgressPopup() {
                     ) : null}
                   </div>
                   <div id={`progress-job-${p.id}-bar`} className="mt-1 h-1 overflow-hidden rounded-full bg-zinc-800">
-                    <div id={`progress-job-${p.id}-fill`} className="h-full bg-sky-400" style={{ width: `${indeterminate(p) || (isRemoval(p) && p.phase === "done" && !p.failed) ? 100 : pct}%` }} />
+                    <div id={`progress-job-${p.id}-fill`} className="h-full bg-sky-400" style={{ width: `${p.aborted ? 0 : indeterminate(p) || (isRemoval(p) && p.phase === "done" && !p.failed) ? 100 : pct}%` }} />
                   </div>
                 </div>
               );

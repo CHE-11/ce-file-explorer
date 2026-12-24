@@ -20,6 +20,7 @@ pub struct RemoveFailure {
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoveResult {
+    pub cancelled: bool,
     pub removed: u32,
     pub bytes: u64,
     /// The items went to the Recycle Bin, so the space comes back when it is emptied.
@@ -190,7 +191,11 @@ pub fn remove(
         ..RemoveResult::default()
     };
     let mut allowed: Vec<(String, u64)> = Vec::new();
+    let cancelled = || progress.is_some_and(|p| p.recycle_cancelled());
     for path in paths {
+        if cancelled() {
+            break;
+        }
         if let Some(reason) = guard.refusal(path, allow_system) {
             result.fail(path, reason);
         } else if exists(path) {
@@ -236,25 +241,50 @@ pub fn remove(
         let targets: Vec<String> = allowed.iter().map(|(path, _)| path.clone()).collect();
         let mut batch_error = recycle(&targets, progress).err();
         for delay in [100, 400] {
+            if cancelled() { break; }
             let remaining: Vec<_> = targets.iter().filter(|p| exists(p)).cloned().collect();
             if remaining.is_empty() { break; }
             std::thread::sleep(std::time::Duration::from_millis(delay));
             batch_error = recycle(&remaining, progress).err();
         }
-        for (path, size) in allowed {
-            if exists(&path) {
+        for (path, size) in &allowed {
+            if cancelled() { break; }
+            if exists(path) {
                 result.fail(
-                    &path,
+                    path,
                     batch_error.clone().unwrap_or_else(|| {
                         "Windows could not move it to the Recycle Bin. It may be open in a program.".into()
                     }),
                 );
             } else {
                 result.removed += 1;
-                result.bytes += size;
+                result.bytes += *size;
             }
         }
+        if let Some(ids) = progress.and_then(|p| p.end_recycle()) {
+            return rollback_recycle(&targets, &ids);
+        }
     }
+    result
+}
+
+fn rollback_recycle(targets: &[String], ids: &[String]) -> RemoveResult {
+    let mut result = RemoveResult { cancelled: true, recycled: true, ..Default::default() };
+    let restored = crate::recycle_bin::restore(ids);
+    result.failed = restored.failed;
+    result.failed_count = restored.failed_count;
+    // Windows can omit the created item. Never guess which old bin entry to restore.
+    let missing = targets.iter().filter(|path| !exists(path)).collect::<Vec<_>>();
+    if missing.len() > result.failed_count as usize {
+        result.failed_count = missing.len() as u32;
+        if result.failed.is_empty() {
+            result.failed.push(RemoveFailure {
+                path: missing[0].clone(),
+                reason: "Windows did not return a restorable item. Check the Recycle Bin.".into(),
+            });
+        }
+    }
+    result.removed = result.failed_count;
     result
 }
 
@@ -345,7 +375,7 @@ fn recycle(paths: &[String], progress: Progress<'_>) -> Result<(), String> {
     };
     use windows::core::PCWSTR;
 
-    if paths.is_empty() {
+    if paths.is_empty() || progress.is_some_and(|p| p.recycle_cancelled()) {
         return Ok(());
     }
     crate::com::with_com(|| unsafe {
@@ -362,6 +392,9 @@ fn recycle(paths: &[String], progress: Progress<'_>) -> Result<(), String> {
             .map_err(|error| format!("Couldn't reach the Recycle Bin: {error}"))?;
         let mut queued = 0usize;
         for path in paths {
+            if progress.is_some_and(|p| p.recycle_cancelled()) {
+                return Ok(());
+            }
             let wide = super::wide(path);
             let item: Result<IShellItem, _> =
                 SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None);
@@ -372,7 +405,10 @@ fn recycle(paths: &[String], progress: Progress<'_>) -> Result<(), String> {
             }
         }
         if queued > 0 {
-            let cookie = progress.and_then(|p| operation.Advise(&p.recycle_sink()).ok());
+            let cookie = progress
+                .map(|p| operation.Advise(&p.recycle_sink()))
+                .transpose()
+                .map_err(|error| format!("Could not track recycled items: {error}"))?;
             let result = operation.PerformOperations();
             if let Some(cookie) = cookie { let _ = operation.Unadvise(cookie); }
             result.map_err(|error| format!("Could not recycle: {error}"))?;

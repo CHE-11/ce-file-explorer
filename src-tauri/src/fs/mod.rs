@@ -179,7 +179,9 @@ pub fn fs_transfer_resume(manager: State<'_, Arc<transfer::TransferManager>>, id
 
 #[tauri::command]
 pub fn fs_transfer_cancel_job(manager: State<'_, Arc<transfer::TransferManager>>, id: u64) {
-    manager.cancel_job(id);
+    if !progress::cancel_recycle(id) {
+        manager.cancel_job(id);
+    }
 }
 
 #[tauri::command]

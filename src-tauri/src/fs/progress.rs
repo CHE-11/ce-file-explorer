@@ -21,6 +21,16 @@ const SPEED_GAP: f64 = 1.5;
 static BUSY: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static RECYCLING: Mutex<Vec<(u64, std::sync::Weak<Reporter>)>> = Mutex::new(Vec::new());
+
+pub(super) fn cancel_recycle(id: u64) -> bool {
+    let jobs = RECYCLING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(job) = jobs.iter().find(|j| j.0 == id).and_then(|j| j.1.upgrade()) {
+        job.cancelled.store(true, Ordering::Release);
+        return true;
+    }
+    false
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +55,7 @@ pub struct TransferProgress {
 }
 
 struct Live {
+    recycled_ids: Vec<String>,
     started: Instant,
     current: String,
     files_done: u64,
@@ -69,6 +80,7 @@ impl Default for Live {
     fn default() -> Self {
         let now = Instant::now();
         Self {
+            recycled_ids: Vec::new(),
             started: now,
             current: "Counting files".to_string(),
             files_done: 0,
@@ -90,6 +102,7 @@ impl Default for Live {
 }
 
 pub(crate) struct Reporter {
+    cancelled: AtomicBool,
     app: AppHandle,
     id: u64,
     kind: String,
@@ -105,6 +118,7 @@ impl Reporter {
     ) -> std::sync::Arc<Self> {
         let dest = paths.first().cloned().unwrap_or_default();
         let reporter = std::sync::Arc::new(Self {
+            cancelled: AtomicBool::new(false),
             app,
             // Keep these jobs separate from the transfer queue's sequential IDs.
             id: (1 << 48) + NEXT_ID.fetch_add(1, Ordering::Relaxed),
@@ -112,9 +126,24 @@ impl Reporter {
             dest: dest.clone(),
             live: Mutex::new(Live::default()),
         });
+        if !permanent {
+            let mut jobs = RECYCLING.lock().unwrap_or_else(|e| e.into_inner());
+            jobs.retain(|(_, job)| job.strong_count() > 0);
+            jobs.push((reporter.id, std::sync::Arc::downgrade(&reporter)));
+        }
         let phase = if permanent { "measuring" } else { "running" };
         reporter.edit(phase, true, |live| live.current = dest);
         reporter
+    }
+
+    pub(crate) fn recycle_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    // Close the cancellation window under the same lock as cancel_recycle.
+    pub(crate) fn end_recycle(&self) -> Option<Vec<String>> {
+        RECYCLING.lock().unwrap_or_else(|e| e.into_inner()).retain(|j| j.0 != self.id);
+        self.recycle_cancelled().then(|| std::mem::take(&mut lock(&self.live).recycled_ids))
     }
 
     pub(crate) fn count_deletions(&self, paths: impl Iterator<Item = String>) {
@@ -189,7 +218,7 @@ impl Reporter {
             live.current.clone_from(&self.dest);
             live.files_total = live.files_done;
         }
-        let mut event = snapshot(self, "done", &live, false, result.failed_count > 0);
+        let mut event = snapshot(self, "done", &live, result.cancelled, result.failed_count > 0);
         event.error = result.failed.first().map(|failure| failure.reason.clone());
         drop(live);
         let _ = self.app.emit(EVENT, event);
@@ -361,6 +390,7 @@ pub fn perform(
     let _busy = BusyGuard;
     CANCEL.store(false, Ordering::SeqCst);
     let reporter = std::sync::Arc::new(Reporter {
+        cancelled: AtomicBool::new(false),
         app: app.clone(),
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         kind: (if copy { "copy" } else { "move" }).to_string(),
@@ -725,10 +755,17 @@ impl windows::Win32::UI::Shell::IFileOperationProgressSink_Impl for TransferSink
         _flags: u32,
         _item: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
         result: windows::core::HRESULT,
-        _created: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
+        created: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
     ) -> windows::core::Result<()> {
         if self.reporter.kind == "recycle" && result.is_ok() {
-            self.reporter.edit("running", false, |live| live.files_done += 1);
+            // Use the shell's actual $R item, never an older entry with the same original name.
+            let id = shell_name(created, windows::Win32::UI::Shell::SIGDN_FILESYSPATH);
+            self.reporter.edit("running", false, |live| {
+                live.files_done += 1;
+                if !id.is_empty() {
+                    live.recycled_ids.push(id);
+                }
+            });
         }
         Ok(())
     }
@@ -885,7 +922,12 @@ impl windows::Win32::UI::Shell::IOperationsProgressDialog_Impl for TransferSink_
 #[cfg(windows)]
 impl TransferSink_Impl {
     fn stop_if_cancelled(&self) -> windows::core::Result<()> {
-        if self.reporter.kind != "recycle" && CANCEL.load(Ordering::Relaxed) {
+        let cancelled = if self.reporter.kind == "recycle" {
+            self.reporter.recycle_cancelled()
+        } else {
+            CANCEL.load(Ordering::Relaxed)
+        };
+        if cancelled {
             Err(windows::core::Error::new(
                 windows::core::HRESULT(0x8007_04C7u32 as i32),
                 "Cancelled",
@@ -900,7 +942,7 @@ impl TransferSink_Impl {
         item: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
     ) -> windows::core::Result<()> {
         self.stop_if_cancelled()?;
-        let name = shell_name(item);
+        let name = shell_name(item, windows::Win32::UI::Shell::SIGDN_NORMALDISPLAY);
         if !name.is_empty() {
             self.reporter
                 .edit("running", false, |live| live.current = name);
@@ -926,14 +968,16 @@ impl TransferSink_Impl {
 }
 
 #[cfg(windows)]
-fn shell_name(item: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>) -> String {
+fn shell_name(
+    item: windows::core::Ref<'_, windows::Win32::UI::Shell::IShellItem>,
+    format: windows::Win32::UI::Shell::SIGDN,
+) -> String {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::SIGDN_NORMALDISPLAY;
 
     let Some(item) = item.as_ref() else {
         return String::new();
     };
-    let Ok(raw) = (unsafe { item.GetDisplayName(SIGDN_NORMALDISPLAY) }) else {
+    let Ok(raw) = (unsafe { item.GetDisplayName(format) }) else {
         return String::new();
     };
     let name = unsafe { raw.to_string() }.unwrap_or_default();

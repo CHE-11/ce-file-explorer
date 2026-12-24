@@ -32,6 +32,7 @@ export type RemoveFailure = {
 };
 
 export type RemoveResult = {
+  cancelled: boolean;
   removed: number;
   bytes: number;
   /** The items went to the Recycle Bin, so the space returns when it is emptied. */
