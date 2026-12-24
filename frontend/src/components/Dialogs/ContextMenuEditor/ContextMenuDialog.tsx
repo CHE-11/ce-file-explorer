@@ -1,4 +1,4 @@
-import { Copy, PanelRightClose, PanelRightOpen, RotateCcw } from "lucide-react";
+import { ClipboardPaste, Copy, PanelRightClose, PanelRightOpen, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appearanceFields, defaultAppearance } from "../../../lib/context-menu-appearance";
 import { AppearancePanel } from "./AppearancePanel";
@@ -12,6 +12,8 @@ import {
   entryIcon,
   isDefaultContextMenu,
   modeInfo,
+  newContextId,
+  rowTitle,
   sameContextMenu,
   savedContextMenu,
   trimSeparators,
@@ -72,9 +74,17 @@ function ContextMenuEditor({ saved, savedAppearance = defaultAppearance, onClose
   const [drafts, setDrafts] = useState<ContextMenus>(initial);
   const [mode, setMode] = useState<ContextMenuMode>("file");
   const [selectedId, setSelectedId] = useState("");
+  const [copied, setCopied] = useState<ContextMenuEntry | null>(null);
   const [showPreview, setShowPreview] = useState(true);
   const listRef = useRef<HTMLDivElement>(null);
   const rows = drafts[mode];
+  const selected = rows.find((entry) => entry.id === selectedId);
+  const existing = copied?.kind === "builtin"
+    ? rows.find((entry) => entry.kind === "builtin" && entry.builtin === copied.builtin)
+    : undefined;
+  const unsupported = copied?.kind === "builtin" && !builtinCommand(copied.builtin)?.modes.includes(mode);
+  const sameLabel = existing && copied && rowTitle(existing) === rowTitle(copied);
+  const canPaste = !!copied && !unsupported && !sameLabel;
 
   const tab = editingAppearance ? "appearance" : mode;
   const changed = new Set<EditorTab>(CONTEXT_MENU_MODE_IDS.filter((each) => !sameContextMenu(drafts[each], initial[each])));
@@ -143,6 +153,15 @@ function ContextMenuEditor({ saved, savedAppearance = defaultAppearance, onClose
   const update = (id: string, patch: Partial<ContextMenuEntry>) => {
     setRows((current) => current.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
   };
+  const paste = () => {
+    if (!copied || !canPaste) return;
+    if (existing) {
+      update(existing.id, { label: copied.label });
+      setSelectedId(existing.id);
+    } else {
+      add([{ ...copied, id: copied.kind === "builtin" ? copied.id : newContextId(copied.kind) }]);
+    }
+  };
   const move = (id: string, delta: number) => {
     setRows((current) => {
       const index = current.findIndex((entry) => entry.id === id);
@@ -197,14 +216,26 @@ function ContextMenuEditor({ saved, savedAppearance = defaultAppearance, onClose
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      if (!(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
+      const key = event.key.toLowerCase();
+      if (key === "s") {
         event.preventDefault();
         save();
+        return;
+      }
+      if (editingAppearance || event.altKey || event.shiftKey ||
+          (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select")))) return;
+      if (key === "c" && selected) {
+        event.preventDefault();
+        setCopied(selected);
+      } else if (key === "v" && copied) {
+        event.preventDefault();
+        if (!event.repeat) paste();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [save]);
+  });
 
   const info = modeInfo(mode);
   const draggedId = drag?.payload.kind === "row" ? drag.payload.id : null;
@@ -276,6 +307,25 @@ function ContextMenuEditor({ saved, savedAppearance = defaultAppearance, onClose
             <ContextMenuAvailable mode={mode} entries={rows} onAdd={add} onReveal={setSelectedId} onDragStart={begin} consumeClick={consumeClick} />
             <ContextMenuSelected
               entries={rows}
+              clipboardActions={
+                <>
+                  <Button id="context-menu-editor-copy-item" size="sm" variant="outline" disabled={!selected}
+                    title="Copy selected item (Ctrl+C)" onClick={() => selected && setCopied(selected)}>
+                    <Copy id="context-menu-editor-copy-item-icon" className="size-3.5" aria-hidden="true" />
+                    Copy item
+                  </Button>
+                  <Button id="context-menu-editor-paste-item" size="sm" variant="outline" disabled={!canPaste}
+                    title={existing ? "Apply the copied label to the existing command (Ctrl+V)" : "Paste after the selection or at the end (Ctrl+V)"} onClick={paste}>
+                    <ClipboardPaste id="context-menu-editor-paste-item-icon" className="size-3.5" aria-hidden="true" />
+                    {existing && !unsupported && !sameLabel ? "Paste label" : "Paste item"}
+                  </Button>
+                  {copied && (
+                    <p id="context-menu-editor-clipboard" role="status" className="w-full truncate text-xs text-zinc-400">
+                      Copied “{rowTitle(copied)}”{unsupported ? ` · Unavailable in ${info.label}` : sameLabel ? " · Already in this menu" : existing ? " · Command exists here. Paste changes only its label." : ""}
+                    </p>
+                  )}
+                </>
+              }
               selectedId={selectedId}
               listRef={listRef}
               drag={drag}

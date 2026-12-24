@@ -1,6 +1,6 @@
 import { ProgramIcon, ProgramPicker } from "./ProgramPicker";
 import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, MousePointerClick, Trash2, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { ContextMenuEntry } from "../../../../../types/app";
 import { builtinCommand, entryIcon, entryIncomplete, expandScript, kindLabel, rowTitle } from "../../../lib/context-menu";
 import { cn } from "../../../lib/cn";
@@ -8,6 +8,7 @@ import type { MenuDragPayload, MenuDragState } from "../../../lib/menu-editor-dr
 
 type ContextMenuSelectedProps = {
   entries: ContextMenuEntry[];
+  clipboardActions: ReactNode;
   selectedId: string;
   listRef: RefObject<HTMLDivElement | null>;
   drag: MenuDragState | null;
@@ -27,7 +28,7 @@ const PLACEHOLDERS = [
 ];
 
 /** Right column: the menu in order. Rows reorder by dragging the handle or with Alt+Up and Alt+Down. */
-export function ContextMenuSelected({ entries, selectedId, listRef, drag, onSelect, onChange, onRemove, onMove, onDragStart, consumeClick }: ContextMenuSelectedProps) {
+export function ContextMenuSelected({ entries, clipboardActions, selectedId, listRef, drag, onSelect, onChange, onRemove, onMove, onDragStart, consumeClick }: ContextMenuSelectedProps) {
   const visible = entries.filter((entry) => entry.enabled && entry.kind !== "separator").length;
   const hidden = entries.filter((entry) => !entry.enabled).length;
   const dropIndex = drag?.index ?? null;
@@ -83,7 +84,7 @@ export function ContextMenuSelected({ entries, selectedId, listRef, drag, onSele
 
   return (
     <section id="context-menu-editor-selected" aria-label="In this menu" className="flex min-h-0 flex-col">
-      <div id="context-menu-editor-selected-header" className="flex items-end gap-2 px-4 pt-3 pb-2">
+      <div id="context-menu-editor-selected-header" className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">
         <div id="context-menu-editor-selected-heading" className="flex min-w-0 flex-1 flex-col">
           <h3 id="context-menu-editor-selected-title" className="text-sm font-semibold text-zinc-100">
             In this menu
@@ -92,6 +93,7 @@ export function ContextMenuSelected({ entries, selectedId, listRef, drag, onSele
             {visible} shown{hidden > 0 ? ` · ${hidden} hidden` : ""} · drag the handle or use Alt+↑/↓ to reorder
           </p>
         </div>
+        {clipboardActions}
       </div>
       <div
         id="context-menu-editor-list"
@@ -190,10 +192,10 @@ export function ContextMenuSelected({ entries, selectedId, listRef, drag, onSele
                   <RowActions index={index} entry={entry} count={entries.length} title={title} onChange={onChange} onRemove={onRemove} onMove={onMove} active={active} />
                 </div>
               )}
-              {active && custom ? <CustomFields index={index} entry={entry} onChange={(patch) => onChange(entry.id, patch)} /> : null}
+              {active && entry.kind !== "separator" ? <EntryFields index={index} entry={entry} onChange={(patch) => onChange(entry.id, patch)} /> : null}
               {active && entry.kind === "builtin" ? (
                 <p id={`context-menu-editor-row-${index}-note`} className="px-11 pb-2 text-xs leading-5 text-zinc-500">
-                  Shown only when it applies to what you right-clicked. Hide it with the eye, or remove it to move it back to Available.
+                  Clear the label to restore “{command?.label ?? entry.builtin}”. This command appears only when applicable.
                 </p>
               ) : null}
             </div>
@@ -323,7 +325,31 @@ function RowActions({
   );
 }
 
-function CustomFields({ index, entry, onChange }: { index: number; entry: ContextMenuEntry; onChange: (patch: Partial<ContextMenuEntry>) => void }) {
+type FieldProps = { index: number; entry: ContextMenuEntry; onChange: (patch: Partial<ContextMenuEntry>) => void };
+
+function EntryFields({ index, entry, onChange }: FieldProps) {
+  const prefix = `context-menu-editor-row-${index}`;
+  const builtin = entry.kind === "builtin";
+  return (
+    <div id={`${prefix}-fields`} className="flex flex-col gap-2 px-11 pt-1 pb-3" onClick={(event) => event.stopPropagation()}>
+      <div id={`${prefix}-fields-grid`} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
+        <label id={`${prefix}-name-label`} htmlFor={`${prefix}-name`} className="pt-1.5 text-xs font-medium text-zinc-400">
+          Label
+        </label>
+        <input
+          id={`${prefix}-name`}
+          value={entry.label}
+          placeholder={builtin ? builtinCommand(entry.builtin)?.label : entry.kind === "open" ? "Open in VS Code" : "Script"}
+          onChange={(event) => onChange({ label: event.target.value })}
+          className="h-8 min-w-0 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-sky-500"
+        />
+        {!builtin && <CustomFields index={index} entry={entry} onChange={onChange} />}
+      </div>
+    </div>
+  );
+}
+
+function CustomFields({ index, entry, onChange }: FieldProps) {
   const openIn = entry.kind === "open";
   const target = useRef<HTMLTextAreaElement>(null);
   const prefix = `context-menu-editor-row-${index}`;
@@ -344,18 +370,7 @@ function CustomFields({ index, entry, onChange }: { index: number; entry: Contex
   };
 
   return (
-    <div id={`${prefix}-fields`} className="flex flex-col gap-2 px-11 pt-1 pb-3" onClick={(event) => event.stopPropagation()}>
-      <div id={`${prefix}-fields-grid`} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
-        <label id={`${prefix}-name-label`} htmlFor={`${prefix}-name`} className="pt-1.5 text-xs font-medium text-zinc-400">
-          Name
-        </label>
-        <input
-          id={`${prefix}-name`}
-          value={entry.label}
-          placeholder={openIn ? "Open in VS Code" : "Script"}
-          onChange={(event) => onChange({ label: event.target.value })}
-          className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-sky-500"
-        />
+    <>
         <label id={`${prefix}-target-label`} htmlFor={`${prefix}-target`} className="pt-1.5 text-xs font-medium text-zinc-400">
           {openIn ? "Program" : "Command"}
         </label>
@@ -429,7 +444,6 @@ function CustomFields({ index, entry, onChange }: { index: number; entry: Contex
             />
           </>
         ) : null}
-      </div>
-    </div>
+    </>
   );
 }

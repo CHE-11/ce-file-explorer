@@ -43,7 +43,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import type { SevenZipAction } from "../../../../types/explorer";
 import type { ContextMenuEntry, ContextMenuMode } from "../../../../types/app";
-import { builtinCommand, expandScript } from "../../lib/context-menu";
+import { builtinCommand, builtinLabel, expandScript } from "../../lib/context-menu";
 import { IMAGE_EXTENSIONS } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, useExplorer, type ContextMenuState } from "../../lib/explorer-store";
@@ -755,8 +755,10 @@ function arrangeMenu(built: Item[], config: ContextMenuEntry[], customs: Item[])
     }
     if (entry.kind === "builtin") {
       const found = byId.get(entry.builtin);
-      if (found) {
-        out.push(found);
+      if (found?.kind === "item") {
+        // Keep contextual names when the editor still has the standard label.
+        const label = entry.label.trim();
+        out.push(label && label !== builtinLabel(entry.builtin) ? { ...found, label } : found);
       }
       continue;
     }

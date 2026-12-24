@@ -154,7 +154,7 @@ export function rowTitle(entry: ContextMenuEntry) {
     return "Separator";
   }
   if (entry.kind === "builtin") {
-    return builtinLabel(entry.builtin);
+    return entry.label.trim() || builtinLabel(entry.builtin);
   }
   return entry.label.trim() || (entry.kind === "open" ? "Open in" : "Script");
 }
@@ -253,7 +253,8 @@ export function isDefaultContextMenu(mode: ContextMenuMode, entries: ContextMenu
     entries.length === defaults.length &&
     entries.every((entry, index) => {
       const other = defaults[index];
-      return entry.id === other.id && entry.kind === other.kind && entry.builtin === other.builtin && entry.enabled === other.enabled && entry.target === other.target;
+      return entry.id === other.id && entry.kind === other.kind && entry.builtin === other.builtin &&
+        rowTitle(entry) === rowTitle(other) && entry.enabled === other.enabled && entry.target === other.target;
     })
   );
 }
