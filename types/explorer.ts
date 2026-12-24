@@ -132,6 +132,8 @@ export type ContentTypeResult = {
 
 export type TextEncoding = "Utf8" | "Utf8Bom" | "Utf16Le" | "Utf16Be";
 
+export type PngCopy = { path: string; pngBase64: string };
+
 export type TextSave = {
   path: string;
   encoding: TextEncoding;

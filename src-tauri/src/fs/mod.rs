@@ -245,6 +245,11 @@ pub async fn fs_save_text(path: String, text: String, encoding: preview::TextEnc
 }
 
 #[tauri::command]
+pub async fn fs_save_png_copy(path: String, png_base64: String) -> Result<(), String> {
+    blocking(move || images::save_png_copy(&path, &png_base64)).await
+}
+
+#[tauri::command]
 pub async fn fs_write_text(parent: String, name: String, text: String) -> Result<String, String> {
     blocking(move || ops::write_text(&parent, &name, &text)).await
 }

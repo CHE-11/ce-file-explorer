@@ -16,6 +16,7 @@ import type {
   OpResult,
   TextPreview,
   TextSave,
+  PngCopy,
   TransferConflict,
   TransferProgress,
 } from "../../../types/explorer";
@@ -162,6 +163,10 @@ export function loadCustomIcon(path: string) {
 
 export function loadThumbnail(path: string, size: number) {
   return invoke<string | null>("fs_thumbnail", { path, size });
+}
+
+export function savePngCopy(request: PngCopy) {
+  return invoke<void>("fs_save_png_copy", { ...request });
 }
 
 export function saveText(request: TextSave) {

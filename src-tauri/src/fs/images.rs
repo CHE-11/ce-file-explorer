@@ -49,6 +49,30 @@ pub fn dimensions(path: &str) -> Option<(u32, u32)> {
     image::image_dimensions(walk::long_path(path)).ok()
 }
 
+pub fn save_png_copy(path: &str, encoded: &str) -> Result<(), String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::io::Write;
+
+    if !path.to_ascii_lowercase().ends_with(".png") {
+        return Err("Choose a .png file name.".into());
+    }
+    let bytes = STANDARD.decode(encoded).map_err(|err| err.to_string())?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Unable to encode the image as PNG.".into());
+    }
+    let target = walk::long_path(path);
+    let mut file = File::create_new(&target).map_err(|err| match err.kind() {
+        std::io::ErrorKind::AlreadyExists => "Choose a new name for the image copy.".into(),
+        _ => err.to_string(),
+    })?;
+    if let Err(err) = file.write_all(&bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(target);
+        return Err(err.to_string());
+    }
+    Ok(())
+}
+
 pub fn transform(req: ImageTransformRequest) -> ImageTransformResult {
     let mut created = Vec::new();
     let mut failed = Vec::new();

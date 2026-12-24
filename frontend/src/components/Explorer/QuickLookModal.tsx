@@ -37,6 +37,7 @@ import { MarkdownView } from "../../lib/markdown";
 import { isArchiveFile, joinArchivePath, splitArchivePath } from "../../lib/paths";
 import { Button } from "../Button";
 import { FileIcon } from "./FileIcon";
+import { QuickLookImageEditor } from "./QuickLookImageEditor";
 import { focusPane } from "./Pane";
 
 const QUICKLOOK_TEXT_LIMIT = 512 * 1024;
@@ -104,6 +105,7 @@ function QuickLookSession() {
   const entry = doc?.entry ?? (currentIndex >= 0 ? entries[currentIndex] : null);
 
   const [zoom, setZoom] = useState(1);
+  const [imageSource, setImageSource] = useState<HTMLImageElement | null>(null);
   const [rotation, setRotation] = useState(0);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -112,6 +114,7 @@ function QuickLookSession() {
 
   useEffect(() => {
     setZoom(1);
+    setImageSource(null);
     setRotation(0);
     setPan({ x: 0, y: 0 });
     setDimensions(null);
@@ -204,7 +207,7 @@ function QuickLookSession() {
   };
 
   useEffect(() => {
-    if (!quick) {
+    if (!quick || imageSource) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -281,6 +284,16 @@ function QuickLookSession() {
   const isSvg = isImage && ext === "svg";
   const hasModes = !!doc && (isSvg || ext === "html" || ext === "htm");
   const showSvgControls = isSvg && mode !== "edit";
+  const editImage = (
+    <Button id="quick-look-edit-image" size="sm" variant="outline" disabled={!dimensions || busy}
+      onClick={() => {
+        const image = document.getElementById("quick-look-image");
+        if (image instanceof HTMLImageElement && image.complete && image.naturalWidth) setImageSource(image);
+      }}>
+      <Pencil id="quick-look-edit-image-icon" className="size-3.5" />
+      Edit image
+    </Button>
+  );
   const zoomControls = (
     <>
       <Button id="quick-look-zoom-out" variant="ghost" size="sm" title={browsing ? "Zoom out (-)" : "Zoom out"} onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.25).toFixed(2)))}>
@@ -301,6 +314,7 @@ function QuickLookSession() {
   );
   const media = (
     <QuickLookMedia
+      key={entry.path}
       entry={entry}
       isImage={isImage}
       isVideo={isVideo}
@@ -323,7 +337,7 @@ function QuickLookSession() {
       role="dialog"
       aria-modal="true"
       aria-label={`Quick Look: ${entry.name}`}
-      onClick={() => leave(close)}
+      onClick={() => { if (!imageSource) leave(close); }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
     >
       <div
@@ -331,6 +345,10 @@ function QuickLookSession() {
         onClick={(event) => event.stopPropagation()}
         className="flex h-[min(88vh,54rem)] w-[min(92vw,74rem)] flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
       >
+        {imageSource && (
+          <QuickLookImageEditor image={imageSource} entry={entry} rotation={rotation} onClose={() => setImageSource(null)} />
+        )}
+        <div id="quick-look-viewer" className={imageSource ? "hidden" : "contents"}>
         {pending && (
           <div id="quick-look-prompt" role="alertdialog" aria-modal="true" aria-label="Unsaved changes"
             className="flex flex-wrap items-center justify-center gap-2 border-b border-zinc-700 p-3 text-sm text-zinc-100">
@@ -380,7 +398,7 @@ function QuickLookSession() {
           </div>
 
           <div id="quick-look-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-            {isImage && !doc && <>{zoomControls}{rotateControl}</>}
+            {isImage && !doc && <>{zoomControls}{rotateControl}{editImage}</>}
             {doc ? (
               <>
                 {status && <span id="quick-look-status" role="status" className="text-xs text-zinc-400">{status}</span>}
@@ -453,7 +471,7 @@ function QuickLookSession() {
                 </Button>
               ))}
             </div>
-            {showSvgControls && rotateControl}
+            {showSvgControls && <div id="quick-look-svg-actions" className="flex justify-end gap-1">{rotateControl}{editImage}</div>}
           </div>
         )}
 
@@ -522,6 +540,7 @@ function QuickLookSession() {
           ) : (
             <QuickLookText key={entry.path} onEdit={setDoc} entry={entry} rawMd={rawMd} />
           )}
+        </div>
         </div>
       </div>
     </div>
@@ -660,6 +679,7 @@ function QuickLookMedia({
       >
         <img
           id="quick-look-image"
+          crossOrigin="anonymous"
           src={src}
           alt={entry.name}
           draggable={false}
