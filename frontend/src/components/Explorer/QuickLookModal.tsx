@@ -1,27 +1,31 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { QuickLookEditor, normalized, type EditorDocument } from "./QuickLookEditor";
+import { QuickLookEditor, WordWrapToggle, normalized, type EditorDocument } from "./QuickLookEditor";
 import { nameOf, samePath } from "../../lib/paths";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   Archive,
   ChevronLeft,
   ChevronRight,
+  Columns2,
   ExternalLink,
   Eye,
   File,
   Folder,
   FolderOpen,
+  ListTree,
   Loader2,
+  Pencil,
   RotateCw,
   Trash2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DirListing, FsEntry, TextPreview } from "../../../../types/explorer";
 import { extractArchiveTemp, listArchive, readArchiveText } from "../../lib/archive-client";
 import { cn } from "../../lib/cn";
+import { canFormatCode, formatCode } from "../../lib/code-format";
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, PDF_EXTENSIONS, VIDEO_EXTENSIONS, visibleEntries } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, emptyTabData, useExplorer } from "../../lib/explorer-store";
@@ -36,6 +40,12 @@ import { FileIcon } from "./FileIcon";
 import { focusPane } from "./Pane";
 
 const QUICKLOOK_TEXT_LIMIT = 512 * 1024;
+const VIEW_MODES = [
+  { view: "edit", label: "Edit", icon: Pencil },
+  { view: "split", label: "Split", icon: Columns2 },
+  { view: "preview", label: "Preview", icon: Eye },
+] as const;
+type ViewMode = (typeof VIEW_MODES)[number]["view"];
 
 export function QuickLookModal() {
   const { state } = useExplorer();
@@ -47,15 +57,21 @@ function QuickLookSession() {
   const [doc, setDoc] = useState<EditorDocument | null>(null);
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formatting, setFormatting] = useState(false);
   const [notice, setNotice] = useState("");
-  const [previewing, setPreviewing] = useState(false);
+  const [mode, setMode] = useState<ViewMode>("edit");
+  const [wrap, setWrap] = useState(false);
+  const previewing = mode === "preview";
+  const browsing = !doc || (previewing && doc.entry.extension === "svg");
   const dirty = doc && doc.draft !== normalized(doc.original);
+  const canFormat = doc && !previewing && canFormatCode(doc.entry.extension.toLowerCase());
+  const status = busy ? "Saving…" : formatting ? "Formatting…" : notice === "Saved" || notice === "Already formatted" ? notice : "";
 
   useEffect(() => {
     if (doc && !previewing && !pending && !busy) {
       document.getElementById("quick-look-input")?.focus();
     }
-  }, [doc?.entry.path, previewing, pending, busy]);
+  }, [doc?.entry.path, mode, pending, busy]);
 
   const leave = (next: () => void) => {
     if (busy || pending) return;
@@ -107,6 +123,35 @@ function QuickLookSession() {
     window.setTimeout(() => focusPane(paneIndex), 0);
   };
 
+  const formatDraft = async () => {
+    const input = document.getElementById("quick-look-input");
+    if (!doc || !canFormat || busy || pending || formatting || !(input instanceof HTMLTextAreaElement)) return;
+    // A lazy formatter can finish after another edit, a save, or navigation.
+    const stillEditing = () => input.isConnected && !input.readOnly && !input.closest("[inert], .hidden") && input.value === doc.draft;
+    setFormatting(true);
+    setNotice("");
+    try {
+      const result = await formatCode(doc.draft, doc.entry.extension.toLowerCase());
+      if (!stillEditing()) return;
+      input.focus();
+      if (result === doc.draft) {
+        setNotice("Already formatted");
+        return;
+      }
+      const { selectionStart, selectionEnd, scrollTop } = input;
+      input.select();
+      // A single native replacement keeps the pre-format draft in WebView2's undo history.
+      const inserted = document.execCommand("insertText", false, result);
+      input.setSelectionRange(selectionStart, selectionEnd);
+      input.scrollTop = scrollTop;
+      if (!inserted) throw new Error("The editor could not apply the change.");
+    } catch (error) {
+      if (stillEditing()) setNotice(`Cannot format: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setFormatting(false);
+    }
+  };
+
   const persist = async (asCopy = false, after?: () => void) => {
     if (!doc || busy) return;
     setPending(null);
@@ -126,6 +171,7 @@ function QuickLookSession() {
       });
       const name = nameOf(path);
       const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+      if (extension !== doc.entry.extension) setMode("edit");
       setDoc({ ...doc, original: text, entry: { ...doc.entry, path, size, name, extension } });
       setNotice("Saved");
       after?.();
@@ -152,7 +198,7 @@ function QuickLookSession() {
     if (nextEntry && nextEntry.path !== entry?.path) {
       setDoc(null);
       setNotice("");
-      setPreviewing(false);
+      setMode("edit");
       dispatch({ type: "select", tabId: tab.id, selected: [nextEntry.path], focused: nextEntry.path, anchor: nextEntry.path });
     }
   };
@@ -170,32 +216,37 @@ function QuickLookSession() {
         }
         return;
       }
+      if (canFormat && event.shiftKey && event.altKey && !event.ctrlKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) void formatDraft();
+        return;
+      }
       if (doc && event.ctrlKey && (event.key.toLowerCase() === "s" || event.key === "Enter")) {
         event.preventDefault();
         void persist(event.shiftKey && event.key !== "Enter", event.key === "Enter" ? close : undefined);
         return;
       }
-      if (event.key === "Escape" || (!doc && event.key === " ")) {
+      if (event.key === "Escape" || (browsing && event.key === " " && !(event.target instanceof HTMLButtonElement))) {
         event.preventDefault();
         event.stopPropagation();
         leave(close);
         return;
       }
-      if (doc || event.target instanceof HTMLButtonElement) return;
+      if (!browsing || event.target instanceof HTMLButtonElement) return;
       if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
         event.preventDefault();
-        step(-1);
+        leave(() => step(-1));
         return;
       }
       if (event.key === "ArrowRight" || event.key === "ArrowDown") {
         event.preventDefault();
-        step(1);
+        leave(() => step(1));
         return;
       }
       if (event.key === "Enter" && entry) {
         event.preventDefault();
-        close();
-        void actions.openEntry(paneIndex, entry);
+        leave(openExternal);
         return;
       }
       if (event.key.toLowerCase() === "r") {
@@ -227,6 +278,44 @@ function QuickLookSession() {
   const isPdf = !entry.isDir && PDF_EXTENSIONS.has(ext);
   const isArchive = !entry.isDir && isArchiveFile(entry.path);
   const isMarkdown = !entry.isDir && (ext === "md" || ext === "markdown");
+  const isSvg = isImage && ext === "svg";
+  const hasModes = !!doc && (isSvg || ext === "html" || ext === "htm");
+  const showSvgControls = isSvg && mode !== "edit";
+  const zoomControls = (
+    <>
+      <Button id="quick-look-zoom-out" variant="ghost" size="sm" title={browsing ? "Zoom out (-)" : "Zoom out"} onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.25).toFixed(2)))}>
+        <ZoomOut id="quick-look-zoom-out-icon" className="size-3.5" />
+      </Button>
+      <span id="quick-look-zoom-val" className="w-11 text-center text-xs text-zinc-400 tabular-nums">
+        {Math.round(zoom * 100)}%
+      </span>
+      <Button id="quick-look-zoom-in" variant="ghost" size="sm" title={browsing ? "Zoom in (+)" : "Zoom in"} onClick={() => setZoom((z) => Math.min(6, +(z * 1.25).toFixed(2)))}>
+        <ZoomIn id="quick-look-zoom-in-icon" className="size-3.5" />
+      </Button>
+    </>
+  );
+  const rotateControl = (
+    <Button id="quick-look-rotate" variant="ghost" size="sm" className="justify-self-end" title={browsing ? "Rotate 90° (R)" : "Rotate 90°"} onClick={() => setRotation((r) => (r + 90) % 360)}>
+      <RotateCw id="quick-look-rotate-icon" className="size-3.5" />
+    </Button>
+  );
+  const media = (
+    <QuickLookMedia
+      entry={entry}
+      isImage={isImage}
+      isVideo={isVideo}
+      isAudio={isAudio}
+      isPdf={isPdf}
+      svgDraft={isSvg ? doc?.draft : undefined}
+      zoom={zoom}
+      rotation={rotation}
+      pan={pan}
+      onZoom={setZoom}
+      onPan={setPan}
+      onDimensions={setDimensions}
+      dragRef={dragRef}
+    />
+  );
 
   return (
     <div
@@ -263,7 +352,7 @@ function QuickLookSession() {
               size="xs"
               className="size-6 shrink-0 p-0"
               aria-label="Open externally"
-              title={doc ? "Open externally" : "Open externally (Enter)"}
+              title={browsing ? "Open externally (Enter)" : "Open externally"}
               onClick={() => leave(openExternal)}
             >
               <ExternalLink id="quick-look-open-icon" className="size-3.5" />
@@ -271,13 +360,13 @@ function QuickLookSession() {
             {!entry.isDir && (
               <span id="quick-look-meta" className="hidden shrink-0 text-xs text-zinc-500 tabular-nums md:inline">
                 {formatBytes(entry.size)}
-                {dimensions ? ` · ${dimensions.width}×${dimensions.height}` : ""}
+                {dimensions && (!doc || mode !== "edit") ? ` · ${dimensions.width}×${dimensions.height}` : ""}
               </span>
             )}
           </div>
 
           <div id="quick-look-navigation" className="flex items-center gap-1">
-            <Button id="quick-look-prev" variant="ghost" size="sm" title={doc ? "Previous item" : "Previous item (Left/Up)"} onClick={() => leave(() => step(-1))}>
+            <Button id="quick-look-prev" variant="ghost" size="sm" title={browsing ? "Previous item (Left/Up)" : "Previous item"} onClick={() => leave(() => step(-1))}>
               <ChevronLeft id="quick-look-prev-icon" className="size-4" />
             </Button>
             {currentIndex >= 0 && (
@@ -285,31 +374,27 @@ function QuickLookSession() {
                 {currentIndex + 1} / {entries.length}
               </span>
             )}
-            <Button id="quick-look-next" variant="ghost" size="sm" title={doc ? "Next item" : "Next item (Right/Down)"} onClick={() => leave(() => step(1))}>
+            <Button id="quick-look-next" variant="ghost" size="sm" title={browsing ? "Next item (Right/Down)" : "Next item"} onClick={() => leave(() => step(1))}>
               <ChevronRight id="quick-look-next-icon" className="size-4" />
             </Button>
           </div>
 
           <div id="quick-look-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-            {isImage ? (
-              <>
-                <Button id="quick-look-zoom-out" variant="ghost" size="sm" title="Zoom out (-)" onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.25).toFixed(2)))}>
-                  <ZoomOut id="quick-look-zoom-out-icon" className="size-3.5" />
-                </Button>
-                <span id="quick-look-zoom-val" className="w-11 text-center text-xs text-zinc-400 tabular-nums">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <Button id="quick-look-zoom-in" variant="ghost" size="sm" title="Zoom in (+)" onClick={() => setZoom((z) => Math.min(6, +(z * 1.25).toFixed(2)))}>
-                  <ZoomIn id="quick-look-zoom-in-icon" className="size-3.5" />
-                </Button>
-                <Button id="quick-look-rotate" variant="ghost" size="sm" title="Rotate 90° (R)" onClick={() => setRotation((r) => (r + 90) % 360)}>
-                  <RotateCw id="quick-look-rotate-icon" className="size-3.5" />
-                </Button>
-              </>
-            ) : null}
+            {isImage && !doc && <>{zoomControls}{rotateControl}</>}
             {doc ? (
               <>
-                {busy || notice === "Saved" ? <span id="quick-look-status" role="status" className="text-xs text-zinc-400">{busy ? "Saving…" : notice}</span> : null}
+                {status && <span id="quick-look-status" role="status" className="text-xs text-zinc-400">{status}</span>}
+                {canFormat && (
+                  <Button id="quick-look-format" size="sm" variant="outline" title="Format code (Shift+Alt+F)"
+                    aria-keyshortcuts="Shift+Alt+F" disabled={busy || formatting} onClick={() => void formatDraft()}>
+                    <ListTree id="quick-look-format-icon" className="size-4" />
+                    Format
+                  </Button>
+                )}
+                {!previewing && <WordWrapToggle wrap={wrap} onToggle={() => {
+                  setWrap(!wrap);
+                  document.getElementById("quick-look-input")?.focus();
+                }} />}
                 {isMarkdown && (
                   <Button
                     id="quick-look-preview"
@@ -319,7 +404,7 @@ function QuickLookSession() {
                     aria-label="Markdown preview"
                     aria-pressed={previewing}
                     title={previewing ? "Return to editor" : "Preview Markdown"}
-                    onClick={() => setPreviewing(!previewing)}
+                    onClick={() => setMode(previewing ? "edit" : "preview")}
                   >
                     <Eye id="quick-look-preview-icon" className="size-4" />
                   </Button>
@@ -347,28 +432,51 @@ function QuickLookSession() {
                 {rawMd ? "Rendered" : "Raw"}
               </Button>
             ) : null}
-            <Button id="quick-look-close" variant="secondary" size="sm" title={doc ? "Close (Esc)" : "Close (Space / Esc)"} onClick={() => leave(close)}>
+            <Button id="quick-look-close" variant="secondary" size="sm" title={browsing ? "Close (Space / Esc)" : "Close (Esc)"} onClick={() => leave(close)}>
               <X id="quick-look-close-icon" className="size-4" />
               Close
             </Button>
           </div>
         </header>
 
-        {notice && notice !== "Saved" && <p id="quick-look-save-error" role="alert" className="px-4 py-2 text-sm text-red-300">{notice}</p>}
+        {hasModes && (
+          <div id="quick-look-toolbar" inert={!!pending} className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-zinc-800 px-3 py-1.5">
+            {showSvgControls && (
+              <div id="quick-look-image-controls" className="flex items-center gap-1 justify-self-start">{zoomControls}</div>
+            )}
+            <div id="quick-look-modes" role="group" aria-label="View mode" className="col-start-2 flex gap-1 rounded-lg bg-zinc-950 p-0.5">
+              {VIEW_MODES.map(({ view, label, icon: Icon }) => (
+                <Button id={`quick-look-mode-${view}`} key={view} size="sm" variant={view === mode ? "primary" : "ghost"}
+                  aria-pressed={view === mode} className="px-3" onClick={() => setMode(view)}>
+                  <Icon id={`quick-look-mode-${view}-icon`} aria-hidden="true" className="size-3.5" />
+                  {label}
+                </Button>
+              ))}
+            </div>
+            {showSvgControls && rotateControl}
+          </div>
+        )}
+
+        {notice && !status && <p id="quick-look-save-error" role="alert" className="px-4 py-2 text-sm text-red-300">{notice}</p>}
         <div id="quick-look-body" inert={!!pending} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950">
           {doc ? (
             <>
-              {previewing && isMarkdown && (
-                <div id="quick-look-draft-preview" className="h-full w-full overflow-auto px-6 py-4">
-                  <MarkdownView idPrefix="quick-look" source={doc.draft} />
-                </div>
-              )}
-              <div id="quick-look-source" className={cn("h-full w-full", previewing && isMarkdown && "hidden")}>
-                <QuickLookEditor draft={doc.draft} locked={busy} onChange={(draft) => {
+              <div id="quick-look-source" className={cn("h-full min-w-0 flex-1", previewing && "hidden")}>
+                <QuickLookEditor draft={doc.draft} locked={busy} wrap={wrap} onChange={(draft) => {
                   setDoc({ ...doc, draft });
                   setNotice("");
                 }} />
               </div>
+              {mode !== "edit" && (
+                <div id="quick-look-draft-preview" className={cn("h-full min-w-0 flex-1 overflow-auto",
+                  mode === "split" && "border-l border-zinc-700", isMarkdown && "px-6 py-4")}>
+                  {isSvg ? media : isMarkdown ? (
+                    <MarkdownView idPrefix="quick-look" source={doc.draft} />
+                  ) : (
+                    <StaticHtmlPreview draft={doc.draft} />
+                  )}
+                </div>
+              )}
             </>
           ) : entry.isDir ? (
             <div id="quick-look-folder" className="flex flex-col items-center gap-3 p-8 text-center">
@@ -404,21 +512,13 @@ function QuickLookSession() {
                 void actions.extractSmart(paneIndex, entry.path, false);
               }}
             />
+          ) : isSvg && !entry.link && !splitArchivePath(entry.path) && entry.size <= QUICKLOOK_TEXT_LIMIT ? (
+            <QuickLookText key={entry.path} entry={entry} rawMd={false} imageFallback={media} onEdit={(source) => {
+              setMode("preview");
+              setDoc(source);
+            }} />
           ) : isImage || isVideo || isAudio || isPdf ? (
-            <QuickLookMedia
-              entry={entry}
-              isImage={isImage}
-              isVideo={isVideo}
-              isAudio={isAudio}
-              isPdf={isPdf}
-              zoom={zoom}
-              rotation={rotation}
-              pan={pan}
-              onZoom={setZoom}
-              onPan={setPan}
-              onDimensions={setDimensions}
-              dragRef={dragRef}
-            />
+            media
           ) : (
             <QuickLookText key={entry.path} onEdit={setDoc} entry={entry} rawMd={rawMd} />
           )}
@@ -428,8 +528,38 @@ function QuickLookSession() {
   );
 }
 
+function usePreviewDraft(draft: string | undefined) {
+  const [source, setSource] = useState(draft);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSource(draft), 150);
+    return () => window.clearTimeout(timer);
+  }, [draft]);
+  return source;
+}
+
+function StaticHtmlPreview({ draft }: { draft: string }) {
+  const source = usePreviewDraft(draft);
+  const html = useMemo(() => {
+    // Strip navigation in a detached document. The sandbox and CSP isolate the rendered copy.
+    const root = document.implementation.createHTMLDocument().documentElement;
+    root.innerHTML = source ?? "";
+    root.querySelectorAll("base, meta, script, link, iframe, object, embed").forEach((node) => node.remove());
+    root.querySelectorAll("a, area").forEach((node) => {
+      node.removeAttribute("href");
+      node.removeAttribute("xlink:href");
+    });
+    const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+    return `<!doctype html><meta id="quick-look-html-policy" http-equiv="Content-Security-Policy" content="${policy}">${root.innerHTML}`;
+  }, [source]);
+  return (
+    <iframe id="quick-look-html" title="Static HTML preview" sandbox="" referrerPolicy="no-referrer"
+      srcDoc={html} className="block h-full w-full border-0 bg-white" />
+  );
+}
+
 function QuickLookMedia({
   entry,
+  svgDraft,
   isImage,
   isVideo,
   isAudio,
@@ -443,6 +573,7 @@ function QuickLookMedia({
   dragRef,
 }: {
   entry: FsEntry;
+  svgDraft?: string;
   isImage: boolean;
   isVideo: boolean;
   isAudio: boolean;
@@ -452,37 +583,52 @@ function QuickLookMedia({
   pan: { x: number; y: number };
   onZoom: (updater: (z: number) => number) => void;
   onPan: (next: { x: number; y: number }) => void;
-  onDimensions: (dims: { width: number; height: number }) => void;
+  onDimensions: (dims: { width: number; height: number } | null) => void;
   dragRef: { current: { x: number; y: number; ox: number; oy: number } | null };
 }) {
   const [resolved, setResolved] = useState("");
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const svg = usePreviewDraft(svgDraft);
   const virtual = splitArchivePath(entry.path);
 
   useEffect(() => {
-    setResolved("");
+    if (svg !== undefined) {
+      // Keep SVG markup in an image context, never in the app's DOM.
+      const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+      setResolved(url);
+      return () => URL.revokeObjectURL(url);
+    }
     if (!virtual) {
-      setResolved(entry.path);
+      setResolved(convertFileSrc(entry.path));
       return;
     }
+    setResolved("");
     let live = true;
     void extractArchiveTemp(virtual.archive, virtual.inner)
       .then((temp) => {
         if (live) {
-          setResolved(temp);
+          setResolved(convertFileSrc(temp));
         }
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [entry.path, virtual?.archive, virtual?.inner]);
+  }, [entry.path, virtual?.archive, virtual?.inner, svg]);
 
   if (!resolved) {
     return <Loader2 id="quick-look-media-loading" className="size-6 animate-spin text-zinc-500" />;
   }
 
-  const src = convertFileSrc(resolved);
+  const src = resolved;
   if (isImage) {
+    if (failedImage === src) {
+      return (
+        <p id="quick-look-image-error" role="status" className="grid h-full place-items-center p-4 text-sm text-zinc-400">
+          {svg !== undefined ? "Unable to preview SVG. Check the markup." : "Unable to preview image."}
+        </p>
+      );
+    }
     return (
       <div
         id="quick-look-image-stage"
@@ -517,6 +663,7 @@ function QuickLookMedia({
           src={src}
           alt={entry.name}
           draggable={false}
+          onError={() => { setFailedImage(src); onDimensions(null); }}
           onLoad={(event) => onDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
@@ -609,10 +756,15 @@ function QuickLookArchive({
   );
 }
 
-function QuickLookText({ entry, rawMd, onEdit }: { entry: FsEntry; rawMd: boolean; onEdit: (doc: EditorDocument) => void }) {
+function QuickLookText({ entry, rawMd, onEdit, imageFallback }: {
+  entry: FsEntry;
+  rawMd: boolean;
+  onEdit: (doc: EditorDocument) => void;
+  imageFallback?: ReactNode;
+}) {
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const thumb = useThumbnail(splitArchivePath(entry.path) ? null : entry.path, 512, entry.modified);
+  const thumb = useThumbnail(imageFallback || splitArchivePath(entry.path) ? null : entry.path, 512, entry.modified);
 
   useEffect(() => {
     let live = true;
@@ -640,6 +792,7 @@ function QuickLookText({ entry, rawMd, onEdit }: { entry: FsEntry; rawMd: boolea
     };
   }, [entry.path, entry.modified]);
 
+  if (imageFallback && (preview || error)) return imageFallback;
   if (error) {
     return <p id="quick-look-text-error" className="p-6 text-sm text-red-300">{error}</p>;
   }
