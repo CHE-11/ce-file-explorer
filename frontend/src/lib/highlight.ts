@@ -12,13 +12,60 @@ const KEYWORDS = new Set([
   "where", "while", "with", "yield", "SELECT", "FROM", "WHERE", "INSERT", "UPDATE", "DELETE", "JOIN", "CREATE",
 ]);
 
-const CODE_EXTS = new Set([
-  "ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "java", "kt", "c", "h", "cpp", "hpp", "cs",
-  "css", "scss", "html", "htm", "json", "jsonc", "yaml", "yml", "toml", "sh", "bash", "ps1", "sql", "rb", "php", "swift",
+const PYTHON_KEYWORDS = new Set([
+  "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
+  "false", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "none", "nonlocal", "not",
+  "or", "pass", "raise", "return", "true", "try", "while", "with", "yield",
 ]);
+
+const JS_KEYWORDS = new Set([
+  "as", "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete",
+  "do", "else", "enum", "export", "extends", "false", "finally", "for", "from", "function", "if", "implements",
+  "import", "in", "instanceof", "interface", "let", "new", "null", "of", "package", "private", "protected",
+  "public", "return", "static", "super", "switch", "this", "throw", "true", "try", "type", "typeof", "undefined",
+  "var", "void", "while", "with", "yield",
+]);
+
+const PS_KEYWORDS = new Set([
+  "begin", "break", "catch", "class", "continue", "data", "do", "dynamicparam", "else", "elseif", "end", "exit",
+  "filter", "finally", "for", "foreach", "from", "function", "if", "in", "param", "process", "return", "switch",
+  "throw", "trap", "try", "until", "while",
+]);
+
+const BATCH_KEYWORDS = new Set([
+  "call", "cd", "cls", "copy", "defined", "del", "dir", "do", "echo", "else", "endlocal", "equ", "errorlevel",
+  "exist", "exit", "for", "geq", "goto", "gtr", "if", "in", "leq", "lss", "md", "mkdir", "move", "neq", "not",
+  "pause", "popd", "pushd", "rd", "rem", "ren", "rename", "rmdir", "set", "setlocal", "shift", "start", "title",
+]);
+
+const CODE_EXTS = new Set([
+  "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "rs", "py", "pyw", "go", "java", "kt", "c", "h", "cpp",
+  "hpp", "cs", "css", "scss", "html", "htm", "json", "jsonc", "yaml", "yml", "toml", "sh", "bash", "ps1", "sql",
+  "rb", "php", "swift", "bat", "cmd",
+]);
+
+const HASH_COMMENT_EXTS = new Set(["py", "pyw", "sh", "bash", "ps1", "yaml", "yml", "toml", "rb"]);
+const JS_EXTS = new Set(["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]);
+const BATCH_EXTS = new Set(["bat", "cmd"]);
 
 export function supportsHighlight(ext: string) {
   return CODE_EXTS.has(ext.toLowerCase());
+}
+
+function keywordsFor(ext: string) {
+  if (ext === "py" || ext === "pyw") return PYTHON_KEYWORDS;
+  if (JS_EXTS.has(ext)) return JS_KEYWORDS;
+  if (ext === "ps1") return PS_KEYWORDS;
+  if (BATCH_EXTS.has(ext)) return BATCH_KEYWORDS;
+  return KEYWORDS;
+}
+
+function isKeyword(word: string, ext: string) {
+  const keywords = keywordsFor(ext);
+  if (ext === "ps1" || BATCH_EXTS.has(ext) || ext === "py" || ext === "pyw") {
+    return keywords.has(word.toLowerCase());
+  }
+  return keywords.has(word);
 }
 
 /** Fast single-line syntax tokenizer returning safe React span descriptors. */
@@ -28,7 +75,8 @@ export function tokenizeLine(line: string, ext: string): TokenSpan[] {
     return [{ text: line }];
   }
 
-  const hashComment = lowerExt === "py" || lowerExt === "sh" || lowerExt === "bash" || lowerExt === "ps1" || lowerExt === "yaml" || lowerExt === "yml" || lowerExt === "toml" || lowerExt === "rb";
+  const hashComment = HASH_COMMENT_EXTS.has(lowerExt);
+  const batch = BATCH_EXTS.has(lowerExt);
   const spans: TokenSpan[] = [];
   let i = 0;
 
@@ -43,6 +91,16 @@ export function tokenizeLine(line: string, ext: string): TokenSpan[] {
       spans.push({ text, cls });
     }
   };
+
+  if (batch) {
+    const trimmed = line.trimStart();
+    const lead = line.length - trimmed.length;
+    if (trimmed.startsWith("::") || /^rem(?:\s|$)/i.test(trimmed) || /^@rem(?:\s|$)/i.test(trimmed)) {
+      push(line.slice(0, lead));
+      push(line.slice(lead), "text-zinc-500 italic");
+      return spans;
+    }
+  }
 
   while (i < line.length) {
     const ch = line[i];
@@ -73,6 +131,23 @@ export function tokenizeLine(line: string, ext: string): TokenSpan[] {
       continue;
     }
 
+    // PowerShell variables and batch expansions
+    if ((lowerExt === "ps1" && ch === "$") || (batch && ch === "%")) {
+      const closer = ch === "%" ? "%" : "";
+      let j = i + 1;
+      if (ch === "$" && line[j] === "{") {
+        j += 1;
+        while (j < line.length && line[j] !== "}") j += 1;
+        if (line[j] === "}") j += 1;
+      } else {
+        while (j < line.length && /[A-Za-z0-9_?]/.test(line[j])) j += 1;
+        if (closer && line[j] === closer) j += 1;
+      }
+      push(line.slice(i, j), "text-violet-300");
+      i = j;
+      continue;
+    }
+
     // Numbers
     if (ch >= "0" && ch <= "9" && (i === 0 || !/[A-Za-z0-9_$]/.test(line[i - 1]))) {
       let j = i + 1;
@@ -91,7 +166,7 @@ export function tokenizeLine(line: string, ext: string): TokenSpan[] {
         j += 1;
       }
       const word = line.slice(i, j);
-      if (KEYWORDS.has(word)) {
+      if (isKeyword(word, lowerExt)) {
         push(word, "text-sky-400");
       } else if (/^[A-Z][A-Za-z0-9_]*$/.test(word)) {
         push(word, "text-violet-300");

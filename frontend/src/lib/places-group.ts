@@ -1,4 +1,5 @@
 import type { ExplorerSettings, FavoriteGroup } from "../../../types/app";
+import { normalizeCodeRunners } from "./code-runner";
 import { normalizeContextMenus } from "./context-menu";
 import { normalizeFavoriteIcons } from "./sidebar-icons";
 
@@ -44,17 +45,19 @@ export function normalizeExplorerSettings(settings: ExplorerSettings): ExplorerS
   const closeTabOnDoubleClick = settings.closeTabOnDoubleClick ?? true;
   const inAppTransfers = settings.inAppTransfers ?? true;
   const renamePresets = Array.isArray(settings.renamePresets) ? settings.renamePresets : [];
+  const codeRunners = normalizeCodeRunners(settings.codeRunners);
   if (
     favoriteGroups === settings.favoriteGroups &&
     contextMenus === settings.contextMenus &&
     settings.contextMenu === undefined &&
     closeTabOnDoubleClick === settings.closeTabOnDoubleClick &&
     inAppTransfers === settings.inAppTransfers &&
-    Array.isArray(settings.renamePresets)
+    Array.isArray(settings.renamePresets) &&
+    Array.isArray(settings.codeRunners)
   ) {
     return settings;
   }
-  const next: ExplorerSettings = { ...settings, favoriteGroups, contextMenus, closeTabOnDoubleClick, inAppTransfers, renamePresets };
+  const next: ExplorerSettings = { ...settings, favoriteGroups, contextMenus, closeTabOnDoubleClick, inAppTransfers, renamePresets, codeRunners };
   delete next.contextMenu;
   return next;
 }

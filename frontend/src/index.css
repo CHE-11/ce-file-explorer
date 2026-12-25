@@ -726,6 +726,17 @@ html[data-mode="light"] .pane-inactive {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
+/* The editor keeps a transparent textarea so the colored layer underneath can show through. */
+#quick-look-input.quick-look-highlighting {
+  color: transparent;
+  caret-color: var(--app-zinc-100);
+}
+
+#quick-look-input.quick-look-highlighting::selection {
+  background: color-mix(in oklch, var(--app-sky-500) 35%, transparent);
+  color: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .settings-skeleton-bone,
   .settings-skeleton-lines {

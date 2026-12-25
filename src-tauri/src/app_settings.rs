@@ -385,6 +385,48 @@ pub struct ExplorerFile {
     /// Replacements for the Windows icon of a file type. An older file omits this and keeps those icons.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub icon_overrides: Vec<IconOverride>,
+    /// Commands that run a file from Quick Look. An older file omits this and uses the built-in runners.
+    #[serde(default = "default_code_runners")]
+    pub code_runners: Vec<CodeRunner>,
+}
+
+/// One Quick Look runner: extensions and a command line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CodeRunner {
+    pub id: String,
+    pub extensions: String,
+    pub command: String,
+}
+
+impl Default for CodeRunner {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            extensions: String::new(),
+            command: String::new(),
+        }
+    }
+}
+
+fn default_code_runners() -> Vec<CodeRunner> {
+    [
+        ("runner-python", "py, pyw", "python {path}"),
+        ("runner-node", "js, mjs, cjs", "node {path}"),
+        (
+            "runner-powershell",
+            "ps1",
+            "powershell.exe -NoProfile -ExecutionPolicy Bypass -File {path}",
+        ),
+        ("runner-batch", "bat, cmd", "{path}"),
+    ]
+    .into_iter()
+    .map(|(id, extensions, command)| CodeRunner {
+        id: id.into(),
+        extensions: extensions.into(),
+        command: command.into(),
+    })
+    .collect()
 }
 
 /// Right-click menus keyed by what was right-clicked.
@@ -747,6 +789,7 @@ impl Default for ExplorerFile {
             rename_presets: Vec::new(),
             in_app_transfers: true,
             icon_overrides: Vec::new(),
+            code_runners: default_code_runners(),
         }
     }
 }
@@ -852,7 +895,48 @@ impl ExplorerFile {
         self.rename_presets
             .retain(|preset| !preset.id.is_empty() && !preset.name.is_empty());
         normalize_icon_overrides(&mut self.icon_overrides);
+        normalize_code_runners(&mut self.code_runners);
     }
+}
+
+const MAX_CODE_RUNNERS: usize = 40;
+const MAX_CODE_RUNNER_COMMAND: usize = 2000;
+
+fn normalize_code_runners(runners: &mut Vec<CodeRunner>) {
+    runners.truncate(MAX_CODE_RUNNERS);
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut next_id = 0u32;
+    runners.retain_mut(|runner| {
+        runner.id = runner.id.trim().to_string();
+        if runner.id.is_empty() || !seen_ids.insert(runner.id.clone()) {
+            loop {
+                runner.id = format!("runner-{next_id}");
+                next_id += 1;
+                if seen_ids.insert(runner.id.clone()) {
+                    break;
+                }
+            }
+        }
+        runner.extensions = normalize_runner_extensions(&runner.extensions);
+        runner.command = runner.command.trim().to_string();
+        if runner.command.len() > MAX_CODE_RUNNER_COMMAND {
+            runner.command.truncate(MAX_CODE_RUNNER_COMMAND);
+        }
+        !runner.extensions.is_empty() && !runner.command.is_empty() && !runner.command.contains('\0')
+    });
+}
+
+fn normalize_runner_extensions(value: &str) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut next = Vec::new();
+    for part in value.split(|ch: char| ch == ',' || ch.is_whitespace()) {
+        let extension = normalize_extension_token(part);
+        if extension.is_empty() || !seen.insert(extension.clone()) {
+            continue;
+        }
+        next.push(extension);
+    }
+    next.join(", ")
 }
 
 const MAX_ICON_OVERRIDES: usize = 40;
@@ -2405,5 +2489,24 @@ mod tests {
         let again: ExplorerFile =
             serde_json::from_str(&serde_json::to_string(&next).unwrap()).unwrap();
         assert_eq!(again.icon_overrides, next.icon_overrides);
+    }
+
+    #[test]
+    fn an_older_file_without_code_runners_gets_the_built_in_runners() {
+        let mut file: ExplorerFile = serde_json::from_str(r#"{"showHidden":true}"#).unwrap();
+        file.normalize();
+        assert_eq!(file.code_runners, super::default_code_runners());
+
+        let mut kept: ExplorerFile =
+            serde_json::from_str(r#"{"codeRunners":[{"id":"py","extensions":".PY, pyw","command":" python {path} "}]}"#)
+                .unwrap();
+        kept.normalize();
+        assert_eq!(kept.code_runners.len(), 1);
+        assert_eq!(kept.code_runners[0].extensions, "py, pyw");
+        assert_eq!(kept.code_runners[0].command, "python {path}");
+
+        let mut empty: ExplorerFile = serde_json::from_str(r#"{"codeRunners":[]}"#).unwrap();
+        empty.normalize();
+        assert!(empty.code_runners.is_empty());
     }
 }

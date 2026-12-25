@@ -1,5 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { QuickLookEditor, WordWrapToggle, normalized, type EditorDocument } from "./QuickLookEditor";
+import { QuickLookTerminal, type TerminalLine } from "./QuickLookTerminal";
 import { nameOf, samePath } from "../../lib/paths";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
@@ -15,7 +16,9 @@ import {
   ListTree,
   Loader2,
   Pencil,
+  Play,
   RotateCw,
+  Square,
   Trash2,
   X,
   ZoomIn,
@@ -25,6 +28,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DirListing, FsEntry, TextPreview } from "../../../../types/explorer";
 import { extractArchiveTemp, listArchive, readArchiveText } from "../../lib/archive-client";
 import { cn } from "../../lib/cn";
+import { onCodeRunExit, onCodeRunOutput, sendCodeRunInput, startCodeRun, stopCodeRun } from "../../lib/code-run-client";
+import { expandRunCommand, runnerFor } from "../../lib/code-runner";
 import { canFormatCode, formatCode } from "../../lib/code-format";
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, PDF_EXTENSIONS, VIDEO_EXTENSIONS, visibleEntries } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
@@ -34,6 +39,7 @@ import { readText } from "../../lib/fs-client";
 import { supportsHighlight, tokenizeLine } from "../../lib/highlight";
 import { iconKey, useThumbnail } from "../../lib/icons";
 import { MarkdownView } from "../../lib/markdown";
+import { messageOf } from "../../lib/message";
 import { isArchiveFile, joinArchivePath, splitArchivePath } from "../../lib/paths";
 import { Button } from "../Button";
 import { FileIcon } from "./FileIcon";
@@ -62,6 +68,14 @@ function QuickLookSession() {
   const [notice, setNotice] = useState("");
   const [mode, setMode] = useState<ViewMode>("edit");
   const [wrap, setWrap] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [runCommand, setRunCommand] = useState("");
+  const [runExit, setRunExit] = useState<number | null>(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalLines, setTerminalLines] = useState<TerminalLine[]>([]);
+  const runIdRef = useRef<string | null>(null);
+  const runningRef = useRef(false);
+  const lineId = useRef(0);
   const previewing = mode === "preview";
   const browsing = !doc || (previewing && doc.entry.extension === "svg");
   const dirty = doc && doc.draft !== normalized(doc.original);
@@ -121,7 +135,62 @@ function QuickLookSession() {
     setRawMd(false);
   }, [entry?.path]);
 
+  useEffect(() => {
+    let live = true;
+    const output = onCodeRunOutput((event) => {
+      if (!live || !runningRef.current) return;
+      if (runIdRef.current && event.id !== runIdRef.current) return;
+      if (!runIdRef.current) runIdRef.current = event.id;
+      appendTerminal(event.stream, event.text);
+    });
+    const exit = onCodeRunExit((event) => {
+      if (!live || !runningRef.current) return;
+      if (runIdRef.current && event.id !== runIdRef.current) return;
+      runningRef.current = false;
+      setRunning(false);
+      setRunExit(event.code);
+      if (event.error) {
+        appendTerminal("stderr", `${event.error}\n`);
+      } else {
+        appendTerminal("system", event.code === null ? "\nStopped.\n" : `\nExited with code ${event.code}.\n`);
+      }
+    });
+    return () => {
+      live = false;
+      runningRef.current = false;
+      void stopCodeRun().catch(() => undefined);
+      void output.then((stop) => stop());
+      void exit.then((stop) => stop());
+    };
+  }, []);
+
+  const appendTerminal = (stream: TerminalLine["stream"], text: string) => {
+    if (!text) return;
+    lineId.current += 1;
+    const id = lineId.current;
+    setTerminalLines((current) => {
+      const next = [...current, { id, stream, text }];
+      return next.length > 400 ? next.slice(next.length - 400) : next;
+    });
+  };
+
+  const stopRun = () => {
+    runningRef.current = false;
+    void stopCodeRun().catch(() => undefined);
+    setRunning(false);
+  };
+
+  const closeTerminal = () => {
+    setTerminalOpen(false);
+    setTerminalLines([]);
+    setRunCommand("");
+    setRunExit(null);
+    runIdRef.current = null;
+  };
+
   const close = () => {
+    stopRun();
+    closeTerminal();
     dispatch({ type: "quickLook", pane: null });
     window.setTimeout(() => focusPane(paneIndex), 0);
   };
@@ -185,6 +254,40 @@ function QuickLookSession() {
     }
   };
 
+  const startRun = async (path: string, command: string) => {
+    setTerminalOpen(true);
+    lineId.current = 1;
+    setTerminalLines([{ id: 1, stream: "system", text: `> ${command}\n` }]);
+    setRunExit(null);
+    setRunCommand(command);
+    runningRef.current = true;
+    runIdRef.current = null;
+    setRunning(true);
+    try {
+      const started = await startCodeRun(path, command);
+      runIdRef.current = started.id;
+    } catch (error) {
+      runningRef.current = false;
+      setRunning(false);
+      appendTerminal("stderr", `${messageOf(error)}\n`);
+    }
+  };
+
+  const runCurrent = () => {
+    if (!entry || entry.isDir || busy || pending || running) return;
+    if (splitArchivePath(entry.path)) return;
+    const runner = runnerFor(entry.extension, state.settings.codeRunners);
+    if (!runner) return;
+    const path = doc?.entry.path ?? entry.path;
+    const command = expandRunCommand(runner.command, path);
+    const launch = () => void startRun(path, command);
+    if (dirty) {
+      void persist(false, launch);
+      return;
+    }
+    launch();
+  };
+
   const openExternal = () => {
     if (!entry) return;
     close();
@@ -199,6 +302,8 @@ function QuickLookSession() {
     const nextIdx = (base + delta + entries.length) % entries.length;
     const nextEntry = entries[nextIdx];
     if (nextEntry && nextEntry.path !== entry?.path) {
+      stopRun();
+      closeTerminal();
       setDoc(null);
       setNotice("");
       setMode("edit");
@@ -228,6 +333,12 @@ function QuickLookSession() {
       if (doc && event.ctrlKey && (event.key.toLowerCase() === "s" || event.key === "Enter")) {
         event.preventDefault();
         void persist(event.shiftKey && event.key !== "Enter", event.key === "Enter" ? close : undefined);
+        return;
+      }
+      if (event.key === "F5" && entry && runnerFor(entry.extension, state.settings.codeRunners)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) runCurrent();
         return;
       }
       if (event.key === "Escape" || (browsing && event.key === " " && !(event.target instanceof HTMLButtonElement))) {
@@ -275,6 +386,7 @@ function QuickLookSession() {
   }
 
   const ext = entry.extension.toLowerCase();
+  const canRun = !entry.isDir && !splitArchivePath(entry.path) && !!runnerFor(ext, state.settings.codeRunners);
   const isImage = !entry.isDir && IMAGE_EXTENSIONS.has(ext);
   const isVideo = !entry.isDir && VIDEO_EXTENSIONS.has(ext);
   const isAudio = !entry.isDir && AUDIO_EXTENSIONS.has(ext);
@@ -399,6 +511,20 @@ function QuickLookSession() {
 
           <div id="quick-look-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-1">
             {isImage && !doc && <>{zoomControls}{rotateControl}{editImage}</>}
+            {canRun && (
+              <Button
+                id="quick-look-run"
+                size="sm"
+                variant={running ? "outline" : "primary"}
+                title={running ? "Stop" : "Run (F5)"}
+                aria-label={running ? "Stop" : "Run"}
+                disabled={busy || !!pending}
+                onClick={() => (running ? stopRun() : runCurrent())}
+              >
+                {running ? <Square id="quick-look-run-icon" className="size-3.5" /> : <Play id="quick-look-run-icon" className="size-3.5" />}
+                {running ? "Stop" : "Run"}
+              </Button>
+            )}
             {doc ? (
               <>
                 {status && <span id="quick-look-status" role="status" className="text-xs text-zinc-400">{status}</span>}
@@ -476,11 +602,12 @@ function QuickLookSession() {
         )}
 
         {notice && !status && <p id="quick-look-save-error" role="alert" className="px-4 py-2 text-sm text-red-300">{notice}</p>}
-        <div id="quick-look-body" inert={!!pending} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950">
+        <div id="quick-look-stage" inert={!!pending} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-950">
+        <div id="quick-look-body" className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950">
           {doc ? (
             <>
               <div id="quick-look-source" className={cn("h-full min-w-0 flex-1", previewing && "hidden")}>
-                <QuickLookEditor draft={doc.draft} locked={busy} wrap={wrap} onChange={(draft) => {
+                <QuickLookEditor draft={doc.draft} locked={busy} wrap={wrap} extension={doc.entry.extension} onChange={(draft) => {
                   setDoc({ ...doc, draft });
                   setNotice("");
                 }} />
@@ -540,6 +667,20 @@ function QuickLookSession() {
           ) : (
             <QuickLookText key={entry.path} onEdit={setDoc} entry={entry} rawMd={rawMd} />
           )}
+        </div>
+        {terminalOpen && (
+          <QuickLookTerminal
+            command={runCommand}
+            running={running}
+            exitCode={runExit}
+            lines={terminalLines}
+            onStop={stopRun}
+            onClose={closeTerminal}
+            onInput={(text) => {
+              void sendCodeRunInput(text).catch((error) => appendTerminal("stderr", `${messageOf(error)}\n`));
+            }}
+          />
+        )}
         </div>
         </div>
       </div>

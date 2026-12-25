@@ -23,6 +23,7 @@ import { clampZoom, publishExplorerZoom, publishSidebarZoom, publishZoom, readEx
 import { Button } from "../../Button";
 import { Dialog } from "../Dialog";
 import { AppearanceSettingsTab } from "./AppearanceSettingsTab";
+import { CodeRunnerSettingsTab } from "./CodeRunnerSettingsTab";
 import { ExplorerSettingsTab } from "./ExplorerSettingsTab";
 import { GeneralSettingsTab } from "./GeneralSettingsTab";
 
@@ -35,7 +36,7 @@ type SettingsDialogProps = {
   onCheckForUpdates?: () => void;
 };
 
-type SettingsTab = "explorer" | "appearance" | "general";
+type SettingsTab = "explorer" | "appearance" | "general" | "code-runner";
 
 type SettingsSnapshot = {
   folder: string;
@@ -57,6 +58,7 @@ type SettingsSnapshot = {
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "general", label: "General" },
   { id: "explorer", label: "Explorer" },
+  { id: "code-runner", label: "Code Runner" },
   { id: "appearance", label: "Appearance" },
 ];
 
@@ -435,6 +437,7 @@ export function SettingsDialog({ open, onClose, onSaved, lastCheck, updateChecki
       ) : (
         <>
           {tab === "explorer" ? <ExplorerSettingsTab busy={busy} settings={explorer} onChange={setExplorer} /> : null}
+          {tab === "code-runner" ? <CodeRunnerSettingsTab busy={busy} settings={explorer} onChange={setExplorer} /> : null}
           {tab === "general" ? (
             <GeneralSettingsTab
               busy={busy}

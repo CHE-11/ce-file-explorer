@@ -163,6 +163,22 @@ export type ClipboardFiles = {
   cut: boolean;
 };
 
+export type CodeRunStarted = {
+  id: string;
+};
+
+export type CodeRunOutput = {
+  id: string;
+  stream: "stdout" | "stderr";
+  text: string;
+};
+
+export type CodeRunExit = {
+  id: string;
+  code: number | null;
+  error: string | null;
+};
+
 export type SevenZipAction = "open" | "extract" | "here" | "folder" | "test" | "add" | "sevenZip" | "zip";
 
 export type MenuResult = {

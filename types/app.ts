@@ -14,6 +14,15 @@ export type RenamePreset = {
   caseInsensitive?: boolean;
 };
 
+/** One Quick Look runner: extensions such as `py, pyw`, and a command line. */
+export type CodeRunner = {
+  id: string;
+  /** Extensions without a dot, separated by commas or spaces. */
+  extensions: string;
+  /** Command line. `{path}`, `{folder}`, and `{name}` are filled in. */
+  command: string;
+};
+
 export type FavoriteItem = {
   id: string;
   label: string;
@@ -123,6 +132,11 @@ export type ExplorerSettings = {
   hiddenColumns?: ColumnId[];
   /** Saved Batch Rename presets. */
   renamePresets?: RenamePreset[];
+  /**
+   * Commands that run a file from Quick Look, keyed by extension.
+   * Omitted on an older file, which uses the built-in runners.
+   */
+  codeRunners?: CodeRunner[];
   /** Use the in-app transfer queue and conflict resolver instead of Windows shell progress. */
   inAppTransfers?: boolean;
   /**

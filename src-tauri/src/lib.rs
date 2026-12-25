@@ -1,4 +1,5 @@
 mod app_settings;
+mod code_run;
 mod com;
 mod deep_search;
 mod default_explorer;
@@ -599,6 +600,7 @@ pub fn run() {
         .manage(fs::watch::FolderWatcher::default())
         .manage(Arc::new(fs::transfer::TransferManager::default()))
         .manage(shred::Shredder::default())
+        .manage(code_run::CodeRunner::default())
         .manage(deep_search::DeepSearch::default())
         .setup(|app| {
             app.manage(default_explorer::LaunchQueue::capture());
@@ -717,6 +719,9 @@ pub fn run() {
             shred::shred_measure,
             shred::shred_paths,
             shred::shred_cancel,
+            code_run::code_run_start,
+            code_run::code_run_stop,
+            code_run::code_run_input,
             recycle_bin::recycle_bin_list,
             recycle_bin::recycle_bin_shred,
             recycle_bin::recycle_bin_restore,

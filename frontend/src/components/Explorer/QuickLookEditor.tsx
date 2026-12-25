@@ -1,7 +1,8 @@
 import { WrapText } from "lucide-react";
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { FsEntry, TextEncoding } from "../../../../types/explorer";
 import { cn } from "../../lib/cn";
+import { supportsHighlight, tokenizeLine } from "../../lib/highlight";
 import { Button } from "../Button";
 
 export type EditorDocument = {
@@ -19,6 +20,7 @@ type Props = {
   draft: string;
   locked: boolean;
   wrap: boolean;
+  extension: string;
   onChange: (text: string) => void;
 };
 
@@ -45,12 +47,42 @@ const LineNumbers = memo(function LineNumbers({ draft, wrap }: Pick<Props, "draf
   ));
 });
 
-export function QuickLookEditor({ draft, locked, wrap, onChange }: Props) {
+const HighlightedDraft = memo(function HighlightedDraft({ draft, extension }: { draft: string; extension: string }) {
+  const lines = useMemo(() => draft.split("\n"), [draft]);
+  return lines.map((line, idx) => (
+    <span id={`quick-look-highlight-line-${idx}`} key={idx}>
+      {tokenizeLine(line || " ", extension).map((span, sIdx) =>
+        span.cls ? (
+          <span id={`quick-look-highlight-${idx}-${sIdx}`} key={sIdx} className={span.cls}>
+            {span.text === " " && !line ? "" : span.text}
+          </span>
+        ) : (
+          span.text === " " && !line ? "" : span.text
+        ),
+      )}
+      {idx < lines.length - 1 ? "\n" : ""}
+    </span>
+  ));
+});
+
+export function QuickLookEditor({ draft, locked, wrap, extension, onChange }: Props) {
   const gutter = useRef<HTMLPreElement>(null);
+  const highlight = useRef<HTMLPreElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const colored = supportsHighlight(extension);
+
+  const syncScroll = () => {
+    if (!input.current) return;
+    if (gutter.current) gutter.current.scrollTop = input.current.scrollTop;
+    if (highlight.current) {
+      highlight.current.scrollTop = input.current.scrollTop;
+      highlight.current.scrollLeft = input.current.scrollLeft;
+    }
+  };
+
   useLayoutEffect(() => {
-    if (gutter.current && input.current) gutter.current.scrollTop = input.current.scrollTop;
-  }, [wrap, draft]);
+    syncScroll();
+  }, [wrap, draft, colored]);
 
   return (
     <div id="quick-look-editor" className="relative flex h-full w-full font-mono text-xs leading-5 text-zinc-200">
@@ -59,22 +91,30 @@ export function QuickLookEditor({ draft, locked, wrap, onChange }: Props) {
           wrap ? "absolute inset-0 border-l border-transparent pr-4 pl-20 whitespace-pre-wrap [overflow-wrap:anywhere] [scrollbar-gutter:stable]! [tab-size:4]" : "w-16 pr-3 text-right")}>
         <LineNumbers draft={draft} wrap={wrap} />
       </pre>
-      <textarea id="quick-look-input" ref={input} aria-label="File contents" spellCheck={false} autoCorrect="off"
-        autoCapitalize="off" wrap={wrap ? "soft" : "off"} readOnly={locked} value={draft}
-        className={cn("h-full min-w-0 flex-1 resize-none overflow-auto border-l border-zinc-800 bg-transparent p-4 font-mono text-xs leading-5 outline-none select-text [tab-size:4]",
-          wrap ? "ml-16 whitespace-pre-wrap [overflow-wrap:anywhere] [scrollbar-gutter:stable]!" : "whitespace-pre")}
-        onScroll={(event) => {
-          if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop;
-        }}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Tab" && !event.shiftKey && !locked) {
-            event.preventDefault();
-            // WebView2 keeps insertText in the native undo history.
-            document.execCommand("insertText", false, "\t");
-          }
-        }}
-      />
+      <div id="quick-look-editor-pane" className={cn("relative min-w-0 flex-1", wrap && "ml-16")}>
+        {colored && (
+          <pre id="quick-look-highlight" ref={highlight} aria-hidden="true"
+            className={cn("pointer-events-none absolute inset-0 m-0 overflow-hidden border-l border-transparent p-4 font-mono text-xs leading-5 text-zinc-200 [tab-size:4]",
+              wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere] [scrollbar-gutter:stable]!" : "whitespace-pre")}>
+            <HighlightedDraft draft={draft} extension={extension} />
+          </pre>
+        )}
+        <textarea id="quick-look-input" ref={input} aria-label="File contents" spellCheck={false} autoCorrect="off"
+          autoCapitalize="off" wrap={wrap ? "soft" : "off"} readOnly={locked} value={draft}
+          className={cn("relative h-full w-full resize-none overflow-auto border-l border-zinc-800 bg-transparent p-4 font-mono text-xs leading-5 outline-none select-text [tab-size:4]",
+            wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere] [scrollbar-gutter:stable]!" : "whitespace-pre",
+            colored && "quick-look-highlighting text-transparent caret-zinc-100")}
+          onScroll={syncScroll}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Tab" && !event.shiftKey && !locked) {
+              event.preventDefault();
+              // WebView2 keeps insertText in the native undo history.
+              document.execCommand("insertText", false, "\t");
+            }
+          }}
+        />
+      </div>
     </div>
   );
 }
