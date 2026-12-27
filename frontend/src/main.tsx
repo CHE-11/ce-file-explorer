@@ -1,5 +1,5 @@
 import { applyFontWeights, readFontWeights } from "./lib/font-weight";
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAppearance, readAppearance } from "./lib/appearance";
 import { applyDensity, applyExplorerDensity, applyExplorerRowHeight, applyGroupSpacing, applySidebarDensity, readDensity, readExplorerDensity, readExplorerRowHeight, readGroupSpacing, readSidebarDensity } from "./lib/density";
@@ -7,9 +7,10 @@ import { installDevConsole } from "./lib/dev-feedback";
 import { applyFontFamily, readFontFamily } from "./lib/font-family";
 import { applyExplorerZoom, applySidebarZoom, applyZoom, readExplorerZoom, readSidebarZoom, readZoom } from "./lib/zoom";
 import { isDeepSearchWindow } from "./lib/app-client";
-import { DeepSearchPage } from "./pages/DeepSearch.page";
 import { ExplorerPage } from "./pages/Explorer.page";
 import "./index.css";
+
+const DeepSearchPage = lazy(() => import("./pages/DeepSearch.page").then((module) => ({ default: module.DeepSearchPage })));
 
 if (import.meta.env.DEV) {
   installDevConsole();
@@ -40,7 +41,9 @@ if (!root) {
 }
 
 createRoot(root).render(
-  <StrictMode>{isDeepSearchWindow() ? <DeepSearchPage /> : <ExplorerPage />}</StrictMode>,
+  <StrictMode>
+    <Suspense fallback={null}>{isDeepSearchWindow() ? <DeepSearchPage /> : <ExplorerPage />}</Suspense>
+  </StrictMode>,
 );
 
 const SUGGESTION_SKIP = new Set(["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]);

@@ -481,6 +481,14 @@ fn explorer_session_save(app: tauri::AppHandle, session: serde_json::Value) -> R
     app_settings::save_session(&app, session)
 }
 
+/// Keeps the page's background color, so the next launch opens in it.
+#[tauri::command]
+async fn remember_window_color(app: tauri::AppHandle, color: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app_settings::save_window_color(&app, &color))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 fn default_explorer_status() -> default_explorer::DefaultExplorerStatus {
     default_explorer::status()
@@ -573,6 +581,44 @@ fn separate_dev_instance(context: &mut tauri::Context<tauri::Wry>) {
         }));
 }
 
+/// Opens the main window on screen before its page exists.
+///
+/// Starting WebView2 takes most of a launch, and `build` waits for it. The native
+/// window is created first, so making it visible, in place, and in the theme's
+/// color shows it right away. `create` is off in `tauri.conf.json` because Tauri
+/// builds those windows before `setup` can read the saved bounds.
+fn open_main_window(app: &tauri::AppHandle, hidden: bool) -> tauri::Result<()> {
+    let Some(config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let (red, green, blue) = app_settings::window_color(app);
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .visible(!hidden)
+        .background_color(tauri::window::Color(red, green, blue, 255));
+    let opening = window_place::opening(app);
+    if let Some((place, scale)) = &opening {
+        builder = window_place::place_builder(builder, place, *scale);
+    }
+    let window = builder.build()?;
+    if let Some((place, _)) = &opening {
+        window_place::settle(&window, place);
+    }
+    forget_window(app, &window);
+    window_place::watch(app, &window, opening.map(|(place, _)| place));
+    // Decoding the icon would hold up the page: the UI thread serves its files.
+    std::thread::spawn(move || {
+        let _ = apply_window_icon(&window);
+    });
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -603,14 +649,8 @@ pub fn run() {
         .manage(code_run::CodeRunner::default())
         .manage(deep_search::DeepSearch::default())
         .setup(|app| {
+            // Creating the window lets the page call commands, so managed state comes first.
             app.manage(default_explorer::LaunchQueue::capture());
-            if let Some(window) = app.get_webview_window("main") {
-                apply_window_icon(&window)?;
-                forget_window(app.handle(), &window);
-                // Place it before the window is shown, so it does not flash on the wrong screen.
-                let restored = window_place::restore(app.handle(), &window);
-                window_place::watch(app.handle(), &window, restored);
-            }
 
             #[cfg(debug_assertions)]
             {
@@ -627,9 +667,8 @@ pub fn run() {
 
             let hidden = cfg!(debug_assertions)
                 && std::env::var("CE_FILE_EXPLORER_DEV_HIDDEN").as_deref() == Ok("1");
-            if !hidden && let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-            }
+            fs::icons::warm_first_icons();
+            open_main_window(app.handle(), hidden)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -642,6 +681,7 @@ pub fn run() {
             explorer_settings_save,
             explorer_session_load,
             explorer_session_save,
+            remember_window_color,
             open_explorer_window,
             open_deep_search_window,
             window_session,

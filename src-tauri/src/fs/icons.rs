@@ -19,6 +19,30 @@ pub struct IconResult {
 
 static ICONS: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
+/// The icons the page asks for first. Keep in step with `PRIMED` in `frontend/src/lib/icons.ts`.
+const FIRST_ICONS: [&str; 43] = [
+    "<folder>", ".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp",
+    ".ico", ".mp3", ".wav", ".mp4", ".mkv", ".mov", ".zip", ".7z", ".rar", ".json", ".xml", ".csv",
+    ".yaml", ".yml", ".toml", ".ini", ".log", ".js", ".jsx", ".ts", ".tsx", ".css", ".html", ".rs",
+    ".py", ".exe", ".dll", ".lnk", ".url", ".docx", ".xlsx", ".pptx",
+];
+
+/// Fills the cache on its own thread while WebView2 starts, so the first folder does not wait on the shell.
+pub fn warm_first_icons() {
+    let _ = std::thread::Builder::new()
+        .name("first-icons".into())
+        .spawn(|| {
+            for keys in FIRST_ICONS.chunks(8) {
+                icons(
+                    &keys
+                        .iter()
+                        .map(|key| (*key).to_string())
+                        .collect::<Vec<_>>(),
+                );
+            }
+        });
+}
+
 pub fn icons(keys: &[String]) -> Vec<IconResult> {
     let mut found = Vec::with_capacity(keys.len());
     let mut missing = Vec::new();

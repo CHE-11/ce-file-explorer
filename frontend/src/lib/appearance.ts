@@ -208,6 +208,21 @@ export function applyUserThemeCss(css: string) {
   document.head.appendChild(style);
 }
 
+/** The page background as `#rrggbb`. Theme colors can be `oklch()`, so a canvas converts them. */
+export function pageColor() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) {
+    return null;
+  }
+  context.fillStyle = getComputedStyle(document.body).backgroundColor;
+  context.fillRect(0, 0, 1, 1);
+  const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+  return alpha === 255 ? `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}` : null;
+}
+
 export function publishAppearance(theme: string, colorMode: string) {
   const next = {
     theme: normalizeTheme(theme),

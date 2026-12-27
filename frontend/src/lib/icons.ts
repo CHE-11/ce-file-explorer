@@ -201,6 +201,7 @@ export function prepareListingIcons(entries: readonly IconEntry[]) {
   });
 }
 
+/** The app loads these before the page exists. Keep in step with `FIRST_ICONS` in `src-tauri/src/fs/icons.rs`. */
 const PRIMED = [
   "<folder>",
   ".txt",

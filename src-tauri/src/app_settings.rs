@@ -11,6 +11,9 @@ use tauri_plugin_store::StoreExt;
 const POINTER_STORE: &str = "settings.json";
 const POINTER_KEY: &str = "settingsFolder";
 const SESSION_KEY: &str = "explorerSession";
+const WINDOW_COLOR_KEY: &str = "windowColor";
+/// `--app-zinc-950`, the background of the default theme.
+const DEFAULT_WINDOW_COLOR: (u8, u8, u8) = (0x09, 0x09, 0x0b);
 const SETTINGS_FILE_NAME: &str = "ce-file-explorer.json";
 const DEFAULT_ZOOM: u32 = 100;
 const MIN_ZOOM: u32 = 60;
@@ -1716,6 +1719,31 @@ pub fn write_machine_value(app: &AppHandle, key: &str, value: JsonValue) -> Resu
     with_settings_lock(|| write_local_value(app, key, value))
 }
 
+/// The page's background when the app last ran, or the default theme's.
+/// The window opens in this color before the page can paint.
+pub fn window_color(app: &AppHandle) -> (u8, u8, u8) {
+    json_string(read_local_value(app, WINDOW_COLOR_KEY))
+        .and_then(|text| parse_color(&text))
+        .unwrap_or(DEFAULT_WINDOW_COLOR)
+}
+
+pub fn save_window_color(app: &AppHandle, color: &str) -> Result<(), String> {
+    if parse_color(color).is_none() {
+        return Err(format!("{color} is not a #rrggbb color."));
+    }
+    if json_string(read_local_value(app, WINDOW_COLOR_KEY)).as_deref() == Some(color) {
+        return Ok(());
+    }
+    write_machine_value(app, WINDOW_COLOR_KEY, json!(color))
+}
+
+fn parse_color(text: &str) -> Option<(u8, u8, u8)> {
+    let hex = text.strip_prefix('#').filter(|hex| hex.len() == 6)?;
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    let [_, red, green, blue] = value.to_be_bytes();
+    Some((red, green, blue))
+}
+
 /// Open tabs, pane widths, and the active pane. Kept on this computer only.
 pub fn load_session(app: &AppHandle) -> Option<JsonValue> {
     read_local_value(app, SESSION_KEY).filter(JsonValue::is_object)
@@ -1894,8 +1922,17 @@ fn folder_plan(previous: &str, next: &str, destination_exists: bool) -> FolderPl
 mod tests {
     use super::{
         DEFAULT_ZOOM, ExplorerFile, FavoriteGroup, FavoriteItem, FolderPlan, IconOverride,
-        PortableFile, clamp_zoom, folder_plan, normalize_folder, same_folder, write_portable_file,
+        PortableFile, clamp_zoom, folder_plan, normalize_folder, parse_color, same_folder,
+        write_portable_file,
     };
+
+    #[test]
+    fn window_color_takes_only_six_digit_hex() {
+        assert_eq!(parse_color("#2e3440"), Some((0x2e, 0x34, 0x40)));
+        for bad in ["", "2e3440", "#fff", "#2e34400", "oklch(0 0 0)"] {
+            assert_eq!(parse_color(bad), None, "{bad}");
+        }
+    }
 
     fn temp_folder(label: &str) -> std::path::PathBuf {
         let directory = std::env::temp_dir().join(format!(

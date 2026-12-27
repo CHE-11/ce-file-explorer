@@ -72,6 +72,11 @@ export function saveExplorerSession(session: ExplorerSession) {
   return invoke<void>("explorer_session_save", { session });
 }
 
+/** `color` is `#rrggbb`. The next launch opens its window in it, before the page loads. */
+export function rememberWindowColor(color: string) {
+  return invoke<void>("remember_window_color", { color });
+}
+
 /** The first window. Extra windows are copies and do not write the saved session. */
 export function isMainWindow() {
   return getCurrentWindow().label === "main";

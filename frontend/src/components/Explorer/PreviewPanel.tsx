@@ -1,9 +1,10 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Archive, Calculator, ChevronDown, ChevronUp, File, Folder, Loader2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import type { DirListing, FsEntry, TextPreview } from "../../../../types/explorer";
 import { extractArchiveTemp, listArchive, readArchiveText } from "../../lib/archive-client";
 import { cn } from "../../lib/cn";
+import { deferred } from "../../lib/deferred";
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, PDF_EXTENSIONS, VIDEO_EXTENSIONS, displayName } from "../../lib/entries";
 import { activeTab, useExplorer } from "../../lib/explorer-store";
 import { useExplorerActions } from "../../lib/explorer-actions";
@@ -11,11 +12,12 @@ import { formatBytes, plural } from "../../lib/format";
 import { readText } from "../../lib/fs-client";
 import { supportsHighlight, tokenizeLine } from "../../lib/highlight";
 import { iconKey, useIcon, useThumbnail } from "../../lib/icons";
-import { MarkdownView } from "../../lib/markdown";
 import { isArchiveFile, isArchiveVirtualPath, joinArchivePath, pathKey, splitArchivePath } from "../../lib/paths";
 import { storageMeasure } from "../../lib/storage-client";
 import { FileIcon } from "./FileIcon";
 import { PropertiesTable } from "./PropertiesTable";
+
+const MarkdownView = deferred(() => import("../../lib/markdown").then((module) => module.MarkdownView));
 
 const TEXT_LIMIT = 256 * 1024;
 const TEXT_EXTENSIONS = new Set([
@@ -614,7 +616,9 @@ function TextView({ idPrefix, compact, entry }: { idPrefix: string; compact: boo
       ) : null}
       <div id={`${idPrefix}-text`} className={cn("w-full overflow-auto", compact ? "max-h-36" : "max-h-[60vh]")}>
         {isMarkdown && renderedMd ? (
-          <MarkdownView idPrefix={idPrefix} source={preview.text} />
+          <Suspense fallback={null}>
+            <MarkdownView idPrefix={idPrefix} source={preview.text} />
+          </Suspense>
         ) : (
           <pre id={`${idPrefix}-text-content`} className="m-0 p-2 font-mono text-[11px] leading-4 text-zinc-300 select-text">
             {lines.map((line, index) => (

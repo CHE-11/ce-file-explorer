@@ -7,18 +7,8 @@ import type { FsEntry } from "../../../types/explorer";
 import { AliasDialog } from "../components/Dialogs/AliasDialog";
 import { CommandPalette } from "../components/Dialogs/CommandPalette";
 import { ConflictDialog } from "../components/Dialogs/ConflictDialog";
-import { ContextMenuDialog } from "../components/Dialogs/ContextMenuEditor/ContextMenuDialog";
-import { DeepSearchDialog } from "../components/Dialogs/DeepSearchDialog";
-import { BatchRenameDialog } from "../components/Dialogs/BatchRenameDialog";
-import { BleachDialog } from "../components/Dialogs/BleachDialog";
 import { ConfirmDialog } from "../components/Dialogs/ConfirmDialog";
-import { ImageConvertDialog } from "../components/Dialogs/ImageConvertDialog";
 import { NewItemDialog, NewItemHotkeys } from "../components/Dialogs/NewItemDialog";
-import { PasteUrlDialog } from "../components/Dialogs/PasteUrlDialog";
-import { PatternSelectDialog } from "../components/Dialogs/PatternSelectDialog";
-import { ShortcutDialog } from "../components/Dialogs/ShortcutDialog";
-import { SettingsDialog } from "../components/Dialogs/Settings/SettingsDialog";
-import { UpdateDialog } from "../components/Dialogs/UpdateDialog";
 import { ActivityLog } from "../components/Explorer/ActivityLog";
 import { ContextMenu } from "../components/Explorer/ContextMenu";
 import { DragLayer } from "../components/Explorer/DragLayer";
@@ -28,11 +18,10 @@ import { NavSidebar } from "../components/Explorer/NavSidebar";
 import { focusPane, requestPaneFind } from "../components/Explorer/Pane";
 import { PaneGroup } from "../components/Explorer/PaneGroup";
 import { PreviewPanel } from "../components/Explorer/PreviewPanel";
-import { QuickLookModal } from "../components/Explorer/QuickLookModal";
 import { Splitter } from "../components/Explorer/Splitter";
 import { Toolbar } from "../components/Toolbar";
-import { appSettings, isMainWindow, loadExplorerSession, onDeepSearchNavigate, onDefaultExplorerOpen, pendingLaunchPaths, saveExplorerSession, saveExplorerSettings, themeCss, windowSession } from "../lib/app-client";
-import { applyUserThemeCss } from "../lib/appearance";
+import { appSettings, isMainWindow, loadExplorerSession, onDeepSearchNavigate, onDefaultExplorerOpen, pendingLaunchPaths, rememberWindowColor, saveExplorerSession, saveExplorerSettings, themeCss, windowSession } from "../lib/app-client";
+import { applyUserThemeCss, pageColor } from "../lib/appearance";
 import { useDevFeedback } from "../lib/dev-feedback";
 import { alreadyIn, dropCopies, dropTargetAt, highlightTarget, isDragging } from "../lib/drag";
 import { useExplorerActions, type ExplorerActions } from "../lib/explorer-actions";
@@ -51,6 +40,7 @@ import {
   type ExplorerState,
 } from "../lib/explorer-store";
 import { expandPath, knownFolders, onFoldersChanged, statPath, watchFolders } from "../lib/fs-client";
+import { Deferred, deferred, preloadDeferred } from "../lib/deferred";
 import { publishIconOverrides } from "../lib/icon-overrides";
 import { primeIcons } from "../lib/icons";
 import { messageOf } from "../lib/message";
@@ -58,6 +48,31 @@ import { isArchiveVirtualPath, pathKey } from "../lib/paths";
 import { modifierKeys } from "../lib/shell-client";
 import { applySharedAppearance } from "../lib/shared-appearance";
 import { useAppUpdate } from "../lib/use-app-update";
+
+const ContextMenuDialog = deferred(() => import("../components/Dialogs/ContextMenuEditor/ContextMenuDialog").then((module) => module.ContextMenuDialog));
+const DeepSearchDialog = deferred(() => import("../components/Dialogs/DeepSearchDialog").then((module) => module.DeepSearchDialog));
+const BatchRenameDialog = deferred(() => import("../components/Dialogs/BatchRenameDialog").then((module) => module.BatchRenameDialog));
+const BleachDialog = deferred(() => import("../components/Dialogs/BleachDialog").then((module) => module.BleachDialog));
+const ImageConvertDialog = deferred(() => import("../components/Dialogs/ImageConvertDialog").then((module) => module.ImageConvertDialog));
+const PasteUrlDialog = deferred(() => import("../components/Dialogs/PasteUrlDialog").then((module) => module.PasteUrlDialog));
+const PatternSelectDialog = deferred(() => import("../components/Dialogs/PatternSelectDialog").then((module) => module.PatternSelectDialog));
+const ShortcutDialog = deferred(() => import("../components/Dialogs/ShortcutDialog").then((module) => module.ShortcutDialog));
+const SettingsDialog = deferred(() => import("../components/Dialogs/Settings/SettingsDialog").then((module) => module.SettingsDialog));
+const UpdateDialog = deferred(() => import("../components/Dialogs/UpdateDialog").then((module) => module.UpdateDialog));
+const QuickLookModal = deferred(() => import("../components/Explorer/QuickLookModal").then((module) => module.QuickLookModal));
+
+/** Applies the stylesheet from the settings folder, then keeps the resulting background for the next launch. */
+async function loadUserTheme() {
+  try {
+    applyUserThemeCss(await themeCss());
+  } catch {
+    // The built-in theme stays.
+  }
+  const color = isMainWindow() ? pageColor() : null;
+  if (color) {
+    await rememberWindowColor(color).catch(() => undefined);
+  }
+}
 
 async function openedFolder(folder: string) {
   if (!folder.includes("%")) {
@@ -98,9 +113,7 @@ export function ExplorerPage() {
           return;
         }
         applySharedAppearance(settings);
-        void themeCss()
-          .then(applyUserThemeCss)
-          .catch(() => undefined);
+        void loadUserTheme();
         const home = known.find((folder) => folder.id === "home")?.path ?? "";
         const session = restoreSession(seeded ?? saved, settings.explorer, home);
         let explorer = settings.explorer;
@@ -255,6 +268,8 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
     };
   }, [dispatch]);
 
+  useEffect(preloadDeferred, []);
+
   const activePane = session.panes[session.activePane] ?? session.panes[0];
   const currentTab = activeTab(activePane);
 
@@ -299,9 +314,7 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
       if (saved.explorer.paneCount !== stateRef.current.session.panes.length) {
         dispatch({ type: "setPaneCount", count: saved.explorer.paneCount });
       }
-      void themeCss()
-        .then(applyUserThemeCss)
-        .catch(() => undefined);
+      void loadUserTheme();
     },
     [],
   );
@@ -389,39 +402,61 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
       <DropBasket />
       <ActivityLog />
       <ProgressPopup />
-      <QuickLookModal />
+      <Deferred when={state.quickLook !== null}>
+        <QuickLookModal />
+      </Deferred>
       <ConfirmDialog />
       <ConflictDialog />
-      <ImageConvertDialog />
-      <PatternSelectDialog />
+      <Deferred when={state.imageConvert !== null}>
+        <ImageConvertDialog />
+      </Deferred>
+      <Deferred when={state.patternSelect !== null}>
+        <PatternSelectDialog />
+      </Deferred>
       <CommandPalette />
-      <PasteUrlDialog />
+      <Deferred when={state.pasteUrl !== null}>
+        <PasteUrlDialog />
+      </Deferred>
       <NewItemHotkeys />
       <NewItemDialog />
-      <ShortcutDialog />
-      <BatchRenameDialog />
-      <BleachDialog />
+      <Deferred when={state.shortcut !== null}>
+        <ShortcutDialog />
+      </Deferred>
+      <Deferred when={state.batchRename !== null}>
+        <BatchRenameDialog />
+      </Deferred>
+      <Deferred when={state.bleach !== null}>
+        <BleachDialog />
+      </Deferred>
       <AliasDialog />
-      <DeepSearchDialog />
-      <ContextMenuDialog />
-      <SettingsDialog
-        open={state.settingsOpen}
-        onClose={() => dispatch({ type: "settingsOpen", open: false })}
-        onSaved={onSettingsSaved}
-        lastCheck={updates.lastCheck}
-        updateChecking={updates.checking}
-        onCheckForUpdates={() => void updates.checkForUpdate()}
-      />
-      <UpdateDialog
-        open={updates.open}
-        mode={updates.mode}
-        version={updates.version}
-        notes={updates.notes}
-        progress={updates.progress}
-        error={updates.error}
-        onClose={updates.dismiss}
-        onInstall={() => void updates.install()}
-      />
+      <Deferred when={state.deepSearchOpen}>
+        <DeepSearchDialog />
+      </Deferred>
+      <Deferred when={state.contextMenuEditor}>
+        <ContextMenuDialog />
+      </Deferred>
+      <Deferred when={state.settingsOpen}>
+        <SettingsDialog
+          open={state.settingsOpen}
+          onClose={() => dispatch({ type: "settingsOpen", open: false })}
+          onSaved={onSettingsSaved}
+          lastCheck={updates.lastCheck}
+          updateChecking={updates.checking}
+          onCheckForUpdates={() => void updates.checkForUpdate()}
+        />
+      </Deferred>
+      <Deferred when={updates.open}>
+        <UpdateDialog
+          open={updates.open}
+          mode={updates.mode}
+          version={updates.version}
+          notes={updates.notes}
+          progress={updates.progress}
+          error={updates.error}
+          onClose={updates.dismiss}
+          onInstall={() => void updates.install()}
+        />
+      </Deferred>
     </ExplorerContext.Provider>
   );
 }

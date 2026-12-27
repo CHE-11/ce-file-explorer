@@ -1,8 +1,9 @@
 import { Archive, ArrowLeft, ArrowRight, ArrowUp, FolderTree, Loader2, RotateCw, Search, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { FsEntry } from "../../../../types/explorer";
 import { listArchive } from "../../lib/archive-client";
 import { cn } from "../../lib/cn";
+import { deferred } from "../../lib/deferred";
 import { beginPointerDrag, type DropRequest, type DragOutEffect } from "../../lib/drag";
 import { clickSelection, marqueeSelection, moveSelection, typeAhead, visibleEntries, type FocusMove, type SelectionState } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
@@ -14,7 +15,6 @@ import { messageOf } from "../../lib/message";
 import { isArchiveVirtualPath, parentPath, pathKey, splitArchivePath } from "../../lib/paths";
 import { recursiveFind } from "../../lib/recursive-find";
 import { storageMeasure } from "../../lib/storage-client";
-import { DeepSearch } from "../Modules/DeepSearch/DeepSearch";
 import { RecycleBin } from "../Modules/RecycleBin/RecycleBin";
 import { Breadcrumb } from "./Breadcrumb";
 import { FileViewDesigner, ViewMenu } from "./FileViewDesigner";
@@ -28,6 +28,8 @@ import { PreviewPanel } from "./PreviewPanel";
 import { Splitter } from "./Splitter";
 import { ThisPcView } from "./ThisPcView";
 import type { FileViewProps } from "./view-props";
+
+const DeepSearch = deferred(() => import("../Modules/DeepSearch/DeepSearch").then((module) => module.DeepSearch));
 
 const MEASURE_BATCH = 6;
 const TYPE_AHEAD_MS = 900;
@@ -905,14 +907,16 @@ export function Pane({ index }: { index: number }) {
             tabIndex={searchTab.id === tab.id ? 0 : -1}
             className={cn("min-h-0 flex-1 flex-col outline-none", searchTab.id === tab.id ? "flex" : "hidden")}
           >
-            <DeepSearch
-              scope={searchTab.path || undefined}
-              initialQuery={searchTab.query ?? ""}
-              onQueryChange={(query) => dispatch({ type: "setQuery", tabId: searchTab.id, query })}
-              onNavigate={(folder, select) =>
-                dispatch({ type: "openTab", pane: index, location: { kind: "folder", path: folder }, select })
-              }
-            />
+            <Suspense fallback={null}>
+              <DeepSearch
+                scope={searchTab.path || undefined}
+                initialQuery={searchTab.query ?? ""}
+                onQueryChange={(query) => dispatch({ type: "setQuery", tabId: searchTab.id, query })}
+                onNavigate={(folder, select) =>
+                  dispatch({ type: "openTab", pane: index, location: { kind: "folder", path: folder }, select })
+                }
+              />
+            </Suspense>
           </div>
         ))}
       </div>

@@ -9,7 +9,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
+use tauri::{
+    AppHandle, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Wry,
+};
 
 const KEY: &str = "windowState";
 const MIN_WIDTH: u32 = 900;
@@ -204,15 +207,6 @@ fn work_screen(monitor: &tauri::Monitor) -> Screen {
     }
 }
 
-fn work_areas(window: &WebviewWindow) -> Vec<Screen> {
-    window
-        .available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(work_screen)
-        .collect()
-}
-
 fn monitor_sizes(window: &WebviewWindow) -> Vec<Screen> {
     let Ok(monitors) = window.available_monitors() else {
         return Vec::new();
@@ -246,28 +240,80 @@ fn sample(window: &WebviewWindow) -> Sample {
     }
 }
 
-fn apply(window: &WebviewWindow, place: &WindowPlace) {
-    let _ = window.set_position(PhysicalPosition::new(place.x, place.y));
-    let _ = window.set_size(PhysicalSize::new(place.width, place.height));
-    // The restored bounds pick the screen. Maximizing afterward uses that screen.
-    if place.maximized {
-        let _ = window.maximize();
-    }
-}
-
-/// Moves the main window to its saved place. The window should still be hidden.
-pub fn restore(app: &AppHandle, window: &WebviewWindow) -> Option<WindowPlace> {
+/// The saved place, checked against the monitors connected now, and the scale of the one it is on.
+///
+/// Needs no window, so the main window can be created in place instead of moved there.
+pub fn opening(app: &AppHandle) -> Option<(WindowPlace, f64)> {
     let saved = read_place(app)?;
-    let monitors = work_areas(window);
-    let primary = window
+    let monitors: Vec<(Screen, f64)> = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|monitor| (work_screen(monitor), monitor.scale_factor()))
+        .collect();
+    let screens: Vec<Screen> = monitors.iter().map(|(screen, _)| *screen).collect();
+    let primary = app
         .primary_monitor()
         .ok()
         .flatten()
         .map(|monitor| work_screen(&monitor))
-        .or_else(|| monitors.first().copied())?;
-    let place = decide(saved, primary, &monitors);
-    apply(window, &place);
-    Some(place)
+        .or_else(|| screens.first().copied())?;
+    let place = decide(saved, primary, &screens);
+    let scale = scale_at(&place, &monitors);
+    Some((place, scale))
+}
+
+/// The scale of the monitor that holds most of `place`.
+fn scale_at(place: &WindowPlace, monitors: &[(Screen, f64)]) -> f64 {
+    let area = |screen: &Screen| {
+        let width = overlap_span(place.x, place.width, screen.x, screen.width).max(0);
+        let height = overlap_span(place.y, place.height, screen.y, screen.height).max(0);
+        i64::from(width) * i64::from(height)
+    };
+    monitors
+        .iter()
+        .max_by_key(|(screen, _)| area(screen))
+        .map(|(_, scale)| *scale)
+        .filter(|scale| *scale > 0.0)
+        .unwrap_or(1.0)
+}
+
+/// Gives the builder the saved bounds. It takes logical pixels.
+pub fn place_builder<'a>(
+    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    place: &WindowPlace,
+    scale: f64,
+) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    builder
+        .position(f64::from(place.x) / scale, f64::from(place.y) / scale)
+        .inner_size(
+            f64::from(place.width) / scale,
+            f64::from(place.height) / scale,
+        )
+        .maximized(place.maximized)
+}
+
+/// Corrects a window that opened a little off its saved bounds. With monitors at
+/// different scales, one logical position can match more than one of them.
+///
+/// The window has been on screen for a moment by now, so with one scale, where it
+/// cannot be off, it stays wherever the user has put it.
+pub fn settle(window: &WebviewWindow, place: &WindowPlace) {
+    let monitors = window.available_monitors().unwrap_or_default();
+    let one_scale = monitors
+        .windows(2)
+        .all(|pair| pair[0].scale_factor() == pair[1].scale_factor());
+    if place.maximized || one_scale {
+        return;
+    }
+    let position = PhysicalPosition::new(place.x, place.y);
+    if window.outer_position().is_ok_and(|now| now != position) {
+        let _ = window.set_position(position);
+    }
+    let size = PhysicalSize::new(place.width, place.height);
+    if window.inner_size().is_ok_and(|now| now != size) {
+        let _ = window.set_size(size);
+    }
 }
 
 struct Memo {
@@ -402,7 +448,7 @@ pub fn watch(app: &AppHandle, window: &WebviewWindow, seed: Option<WindowPlace>)
 mod tests {
     use super::{
         MIN_HEIGHT, MIN_WIDTH, Sample, Screen, WindowPlace, covers_monitor, decide,
-        place_from_json, reconcile,
+        place_from_json, reconcile, scale_at,
     };
     use serde_json::json;
 
@@ -439,6 +485,20 @@ mod tests {
         let saved = place(-1280, 80, 1600, 1000, false);
         let restored = decide(saved, primary(), &[primary(), side()]);
         assert_eq!(restored, saved);
+    }
+
+    #[test]
+    fn the_scale_comes_from_the_monitor_holding_most_of_the_window() {
+        let monitors = [(primary(), 1.0), (side(), 1.5)];
+        assert_eq!(
+            scale_at(&place(-1500, 80, 1600, 1000, false), &monitors),
+            1.5
+        );
+        assert_eq!(
+            scale_at(&place(-100, 80, 1600, 1000, false), &monitors),
+            1.0
+        );
+        assert_eq!(scale_at(&place(0, 0, 900, 560, false), &[]), 1.0);
     }
 
     #[test]
