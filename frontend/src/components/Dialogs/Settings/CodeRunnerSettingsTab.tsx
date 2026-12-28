@@ -25,8 +25,8 @@ export function CodeRunnerSettingsTab({ busy, settings, onChange }: Props) {
       <SettingGroup id="code-runner-settings" title="Code Runner">
         <SettingRow
           id="code-runner-settings-intro"
-          title="Run files from Quick Look"
-          description="Each row maps file extensions to a command line. Quick Look shows a Run button for those files and opens a terminal with the output. Use {path}, {folder}, and {name}."
+          title="Run files from Quick Look or the File menu"
+          description="Each row maps extensions to a command. Quick Look shows output inline. Run and Run as Administrator open a separate command terminal. Use {path}, {folder}, and {name} without adding quotes."
         >
           <div id="code-runner-settings-actions" className="flex items-center gap-2">
             <Button

@@ -28,9 +28,11 @@ import {
   PanelRight,
   Pencil,
   PencilRuler,
+  Play,
   RotateCw,
   Scissors,
   SeparatorHorizontal,
+  Shield,
   SquareMousePointer,
   SquareTerminal,
   Trash2,
@@ -74,6 +76,8 @@ const ANY_ITEM: ContextMenuMode[] = ["file", "folder", "multiple", "sidebar"];
 /** Built-in commands the editor can show, hide, and reorder. The order and groups are the built-in menu. */
 export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { id: "open", label: "Open", group: "Open", icon: FolderOpen, shortcut: "Enter", modes: ANY_ITEM },
+  { id: "run", label: "Run", group: "Open", icon: Play, modes: ["file"] },
+  { id: "run-as-administrator", label: "Run as Administrator", group: "Open", icon: Shield, modes: ["file"] },
   { id: "open-shortcut-location", label: "Open Shortcut Location", group: "Open", icon: FolderSearch, modes: ["file"] },
   { id: "quick-look", label: "Quick Look", group: "Open", icon: Eye, shortcut: "Space", modes: ["file", "folder"] },
   { id: "open-tab", label: "Open in new tab", group: "Open", icon: PanelRight, shortcut: "Ctrl+Enter", modes: FOLDERS },
@@ -444,9 +448,9 @@ export function expandScript(template: string, paths: string[], folder: string) 
   const first = paths[0] ?? folder;
   const name = first.split(/[\\/]/).filter(Boolean).pop() ?? first;
   const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
-  return template
-    .replaceAll("{paths}", paths.map(quote).join(" "))
-    .replaceAll("{path}", quote(first))
-    .replaceAll("{folder}", quote(folder))
-    .replaceAll("{name}", quote(name));
+  // Substitute once so filenames containing placeholders or $ sequences stay literal.
+  return template.replace(/\{(paths|path|folder|name)\}/g, (_, key) => {
+    if (key === "paths") return paths.map(quote).join(" ");
+    return quote(key === "folder" ? folder : key === "name" ? name : first);
+  });
 }

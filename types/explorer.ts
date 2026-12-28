@@ -1,5 +1,11 @@
 import type { ExplorerView } from "./app";
 
+export type RunFileRequest = {
+  path: string;
+  command: string;
+  asAdministrator: boolean;
+};
+
 /** One file or folder in a listing. Times are Unix seconds. */
 export type FsEntry = {
   name: string;

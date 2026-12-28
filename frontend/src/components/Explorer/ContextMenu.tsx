@@ -44,6 +44,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type 
 import type { SevenZipAction } from "../../../../types/explorer";
 import type { ContextMenuEntry, ContextMenuMode } from "../../../../types/app";
 import { builtinCommand, builtinLabel, expandScript } from "../../lib/context-menu";
+import { expandRunCommand, runnerFor } from "../../lib/code-runner";
 import { IMAGE_EXTENSIONS } from "../../lib/entries";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, useExplorer, type ContextMenuState } from "../../lib/explorer-store";
@@ -51,7 +52,7 @@ import { menuAppearanceStyle, menuIconClass, menuRowClass } from "../../lib/cont
 import { cn } from "../../lib/cn";
 import { isArchiveFile, isArchiveVirtualPath, isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
 import { useIcon } from "../../lib/icons";
-import { shellEject, shellRunProgram, shellRunScript } from "../../lib/shell-client";
+import { shellEject, shellRunFile, shellRunProgram, shellRunScript } from "../../lib/shell-client";
 import { focusPane } from "./Pane";
 import { SidebarIconMenu } from "./SidebarIconMenu";
 
@@ -440,6 +441,20 @@ function buildItems(
         { icon: FolderOpen, shortcut: "Enter" },
       ),
     );
+    if (single && menu.source === "pane" && !place && !isDir(single) && !isArchiveVirtualPath(single)) {
+      const extension = byKey.get(pathKey(single))?.extension ?? "";
+      const runner = runnerFor(extension, state.settings.codeRunners);
+      if (runner) {
+        const run = (asAdministrator: boolean) => {
+          const command = expandRunCommand(runner.command, single);
+          void shellRunFile({ path: single, command, asAdministrator }).catch((error) => actions.fail(error));
+        };
+        items.push(
+          item("run", builtinLabel("run"), () => run(false)),
+          item("run-as-administrator", builtinLabel("run-as-administrator"), () => run(true)),
+        );
+      }
+    }
     if (single && menu.source === "pane" && !isDir(single) && !isArchiveVirtualPath(single) && /\.lnk$/i.test(single)) {
       items.push(item("open-shortcut-location", "Open Shortcut Location", () => void actions.openShortcutLocation(pane, single), { icon: FolderSearch }));
     }

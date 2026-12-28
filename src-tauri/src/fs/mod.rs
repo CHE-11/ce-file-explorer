@@ -497,6 +497,17 @@ pub async fn shell_reveal(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn shell_run_file(
+    window: tauri::WebviewWindow,
+    path: String,
+    command: String,
+    as_administrator: bool,
+) -> Result<(), String> {
+    let owner = hwnd_of(&window);
+    blocking(move || shell::run_file(&path, &command, as_administrator, owner)).await
+}
+
+#[tauri::command]
 pub async fn shell_open_terminal(path: String) -> Result<(), String> {
     blocking(move || shell::open_terminal(&path)).await
 }

@@ -58,7 +58,7 @@ pub fn eject(path: &str) -> Result<(), String> {
 fn shell_execute(
     verb: &str,
     path: &str,
-    directory: Option<&str>,
+    parameters: Option<&str>,
     owner: Option<isize>,
 ) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -67,17 +67,17 @@ fn shell_execute(
 
     let verb_wide = crate::storage::wide(verb);
     let path_wide = crate::storage::wide(path);
-    let dir_wide = directory.map(crate::storage::wide);
+    let args_wide = parameters.map(crate::storage::wide);
     let result = crate::com::with_com(|| unsafe {
         ShellExecuteW(
             hwnd(owner),
             PCWSTR(verb_wide.as_ptr()),
             PCWSTR(path_wide.as_ptr()),
-            PCWSTR::null(),
-            dir_wide
+            args_wide
                 .as_ref()
                 .map(|wide| PCWSTR(wide.as_ptr()))
                 .unwrap_or(PCWSTR::null()),
+            PCWSTR::null(),
             SW_SHOWNORMAL,
         )
     })?;
@@ -114,6 +114,57 @@ pub fn open_with(path: &str, owner: Option<isize>) -> Result<(), String> {
             Err(error.message().to_string())
         }
     })
+}
+
+/// Run a Code Runner command in a separate console, including after a UAC prompt.
+#[cfg(windows)]
+pub fn run_file(
+    path: &str,
+    command: &str,
+    as_administrator: bool,
+    owner: Option<isize>,
+) -> Result<(), String> {
+    use windows::Win32::UI::Shell::FOLDERID_System;
+
+    let file = std::path::Path::new(path);
+    if !file.is_absolute() || !file.is_file() || path.contains("::") {
+        return Err("That file cannot be run.".into());
+    }
+    let args = run_file_args(path, command)?;
+    let system = super::list::known_folder_path(&FOLDERID_System)
+        .ok_or("Couldn't locate the Windows system folder.")?;
+    let verb = if as_administrator { "runas" } else { "open" };
+    shell_execute(verb, &format!(r"{system}\cmd.exe"), Some(&args), owner)
+}
+
+#[cfg(any(windows, test))]
+fn run_file_args(path: &str, command: &str) -> Result<String, String> {
+    // cmd expands percent references even inside double quotes.
+    if path.contains(['%', '"', '\r', '\n', '\0']) {
+        return Err("The command terminal cannot run this path safely. Check for % in the file or folder name.".into());
+    }
+    let folder = super::list::parent_of(path).ok_or("That file has no folder to run in.")?;
+    let command = command.trim();
+    if command.is_empty() || command.contains(['\0', '\r', '\n']) {
+        return Err("Set a single-line command in Code Runner settings.".into());
+    }
+    // Elevation can reset the working directory. /S strips the outer quotes only.
+    let args = format!(r#"/D /V:OFF /S /K "pushd "{folder}" && {command}""#);
+    if args.encode_utf16().count() > 8191 {
+        return Err("The command is too long for Command Prompt.".into());
+    }
+    Ok(args)
+}
+
+#[test]
+fn run_file_keeps_quoted_batch_paths_and_rejects_percent_expansion() {
+    let path = r"C:\A & B\hello world.cmd";
+    assert_eq!(
+        run_file_args(path, &format!(r#""{path}""#)).unwrap(),
+        r#"/D /V:OFF /S /K "pushd "C:\A & B" && "C:\A & B\hello world.cmd"""#
+    );
+    assert!(run_file_args(r"C:\%test%\run.py", "python").is_err());
+    assert!(run_file_args(path, " ").is_err());
 }
 
 /// Opens Windows Terminal in `folder`, or PowerShell when Terminal is not installed.
@@ -447,6 +498,14 @@ mod fallback {
         Err(MESSAGE.into())
     }
     pub fn open_with(_path: &str, _owner: Option<isize>) -> Result<(), String> {
+        Err(MESSAGE.into())
+    }
+    pub fn run_file(
+        _path: &str,
+        _command: &str,
+        _as_administrator: bool,
+        _owner: Option<isize>,
+    ) -> Result<(), String> {
         Err(MESSAGE.into())
     }
     pub fn open_terminal(_folder: &str) -> Result<(), String> {

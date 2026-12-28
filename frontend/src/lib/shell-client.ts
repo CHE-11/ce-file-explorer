@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { MenuResult, ModifierKeys, SevenZipAction } from "../../../types/explorer";
+import type { MenuResult, ModifierKeys, RunFileRequest, SevenZipAction } from "../../../types/explorer";
 
 export function shellSevenZip(action: SevenZipAction, paths: string[]) {
   return invoke<void>("shell_seven_zip", { action, paths });
@@ -23,6 +23,10 @@ export function shellProperties(paths: string[]) {
 
 export function shellReveal(path: string) {
   return invoke<void>("shell_reveal", { path });
+}
+
+export function shellRunFile(request: RunFileRequest) {
+  return invoke<void>("shell_run_file", request);
 }
 
 export function shellOpenTerminal(path: string) {

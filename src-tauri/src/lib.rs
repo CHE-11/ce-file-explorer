@@ -748,6 +748,7 @@ pub fn run() {
             fs::shell_properties,
             fs::shell_reveal,
             fs::shell_open_terminal,
+            fs::shell_run_file,
             fs::shell_context_menu,
             fs::shell_modifier_keys,
             fs::shell_run_program,

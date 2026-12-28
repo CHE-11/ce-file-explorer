@@ -453,6 +453,8 @@ const MAX_CONTEXT_MENU_ROWS: usize = 80;
 /// Built-in commands each menu can show. Mirrors `BUILTIN_COMMANDS` in `frontend/src/lib/context-menu.ts`.
 const FILE_BUILTINS: &[&str] = &[
     "open",
+    "run",
+    "run-as-administrator",
     "open-shortcut-location",
     "quick-look",
     "open-with",
@@ -2259,6 +2261,26 @@ mod tests {
         assert_eq!(file.context_menus.folder[1].builtin, "terminal");
         let raw = serde_json::to_string(&file).unwrap();
         assert!(!raw.contains("\"background\""));
+    }
+
+    #[test]
+    fn script_commands_survive_a_custom_file_menu_round_trip() {
+        let mut file: ExplorerFile = serde_json::from_str(
+            r#"{"contextMenus":{"file":[
+                {"id":"admin","kind":"builtin","builtin":"run-as-administrator","label":"Elevate"},
+                {"id":"normal","kind":"builtin","builtin":"run","enabled":false}
+            ]}}"#,
+        )
+        .unwrap();
+        file.normalize();
+        let mut saved: ExplorerFile = serde_json::from_str(&serde_json::to_string(&file).unwrap()).unwrap();
+        saved.normalize();
+        let rows = saved.context_menus.file;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].builtin, "run-as-administrator");
+        assert_eq!(rows[0].label, "Elevate");
+        assert_eq!(rows[1].builtin, "run");
+        assert!(!rows[1].enabled);
     }
 
     #[test]
