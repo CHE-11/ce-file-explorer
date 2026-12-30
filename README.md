@@ -21,7 +21,7 @@ I want a file manager I can use for commercial work, with full access to the sou
 ### Preview, edit, and run files
 
 - Keep the preview beside a single pane or below each pane in a split layout.
-- Select a file and press **Space** for Quick Look. Edit text, format supported code, or view rendered Markdown. Crop, rotate, or flip an image and save a PNG copy.
+- Select a file and press **Space** for Quick Look. Edit text, format supported code, or view rendered Markdown. Crop an image or extend it past its edges, round its corners, rotate or flip it, and save a PNG copy.
 - In **Settings → Code Runner**, map file extensions to commands. Run a file in Quick Look to see output inline, or choose **Run** from the file’s context menu to open a separate terminal.
 
 ### Organize and transfer files

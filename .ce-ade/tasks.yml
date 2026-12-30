@@ -35,7 +35,6 @@
 "Build":
   command: "pnpm build:exe"
   color: "#35f835"
-  group: build
   options:
     cwd: "${workspaceFolder}"
   presentation:
@@ -44,17 +43,23 @@
 "Cargo Audit":
   command: 'cargo audit --file "${workspaceFolder}/src-tauri/Cargo.lock"'
   color: "#ffb22d"
-  group: build
   options:
     cwd: "${workspaceFolder}/src-tauri"
   presentation:
     reveal: always
     close: false
 
+"Quick Clean":
+  command: "cargo run --quiet --locked --offline --manifest-path scripts/cache-maintenance/Cargo.toml -- quick"
+  detail: "Clear Rust incremental caches and abandoned archives when Cargo is idle. Keep compiled dependencies and installers."
+  showInStatusBar: true
+  color: "#ffb22d"
+  group: "Clean"
+
 "Cargo Clean":
   command: "cargo clean"
   color: "#ff0202"
-  group: build
+  group: "Clean"
   options:
     cwd: "${workspaceFolder}/src-tauri"
   presentation:
@@ -65,9 +70,6 @@
 "Bump":
   command: "pnpm version:bump"
   color: "#c49816"
-  group:
-    kind: build
-    isDefault: true
   options:
     cwd: "${workspaceFolder}"
   presentation:
