@@ -36,7 +36,7 @@ import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, emptyTabData, useExplorer } from "../../lib/explorer-store";
 import { formatBytes, formatDateTime, plural } from "../../lib/format";
 import { readText } from "../../lib/fs-client";
-import { supportsHighlight, tokenizeLine } from "../../lib/highlight";
+import { createLineTokenizer, supportsHighlight } from "../../lib/highlight";
 import { iconKey, useThumbnail } from "../../lib/icons";
 import { MarkdownView } from "../../lib/markdown";
 import { messageOf } from "../../lib/message";
@@ -988,7 +988,7 @@ function QuickLookText({ entry, rawMd, onEdit, imageFallback }: {
   }
 
   const lines = preview.text.split(/\r?\n/);
-  const highlight = supportsHighlight(entry.extension);
+  const tokenize = supportsHighlight(entry.extension) ? createLineTokenizer(entry.extension) : null;
 
   return (
     <div id="quick-look-text-scroll" className="h-full w-full overflow-auto p-4">
@@ -1000,8 +1000,8 @@ function QuickLookText({ entry, rawMd, onEdit, imageFallback }: {
               {idx + 1}
             </span>
             <span id={`quick-look-line-${idx}-code`} className="whitespace-pre">
-              {highlight
-                ? tokenizeLine(line || " ", entry.extension).map((span, sIdx) =>
+              {tokenize
+                ? tokenize(line || " ").map((span, sIdx) =>
                     span.cls ? (
                       <span id={`quick-look-line-${idx}-s-${sIdx}`} key={sIdx} className={span.cls}>
                         {span.text}

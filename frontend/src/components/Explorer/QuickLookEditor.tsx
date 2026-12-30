@@ -2,7 +2,8 @@ import { WrapText } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { FsEntry, TextEncoding } from "../../../../types/explorer";
 import { cn } from "../../lib/cn";
-import { supportsHighlight, tokenizeLine } from "../../lib/highlight";
+import { toggleComments } from "../../lib/code-comments";
+import { commentSyntax, createLineTokenizer, supportsHighlight } from "../../lib/highlight";
 import { Button } from "../Button";
 
 export type EditorDocument = {
@@ -49,9 +50,10 @@ const LineNumbers = memo(function LineNumbers({ draft, wrap }: Pick<Props, "draf
 
 const HighlightedDraft = memo(function HighlightedDraft({ draft, extension }: { draft: string; extension: string }) {
   const lines = useMemo(() => draft.split("\n"), [draft]);
+  const tokenize = createLineTokenizer(extension);
   return lines.map((line, idx) => (
     <span id={`quick-look-highlight-line-${idx}`} key={idx}>
-      {tokenizeLine(line || " ", extension).map((span, sIdx) =>
+      {tokenize(line || " ").map((span, sIdx) =>
         span.cls ? (
           <span id={`quick-look-highlight-${idx}-${sIdx}`} key={sIdx} className={span.cls}>
             {span.text === " " && !line ? "" : span.text}
@@ -70,6 +72,7 @@ export function QuickLookEditor({ draft, locked, wrap, extension, onChange }: Pr
   const highlight = useRef<HTMLPreElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const colored = supportsHighlight(extension);
+  const comments = !locked && commentSyntax(extension);
 
   const syncScroll = () => {
     if (!input.current) return;
@@ -100,6 +103,7 @@ export function QuickLookEditor({ draft, locked, wrap, extension, onChange }: Pr
           </pre>
         )}
         <textarea id="quick-look-input" ref={input} aria-label="File contents" spellCheck={false} autoCorrect="off"
+          aria-keyshortcuts={comments ? "Control+/" : undefined}
           autoCapitalize="off" wrap={wrap ? "soft" : "off"} readOnly={locked} value={draft}
           className={cn("relative h-full w-full resize-none overflow-auto border-l border-zinc-800 bg-transparent p-4 font-mono text-xs leading-5 outline-none select-text [tab-size:4]",
             wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere] [scrollbar-gutter:stable]!" : "whitespace-pre",
@@ -107,6 +111,24 @@ export function QuickLookEditor({ draft, locked, wrap, extension, onChange }: Pr
           onScroll={syncScroll}
           onChange={(event) => onChange(event.currentTarget.value)}
           onKeyDown={(event) => {
+            if (comments && event.ctrlKey && !event.altKey && !event.metaKey && !event.nativeEvent.isComposing &&
+              (event.key === "/" || (event.code === "Slash" && !event.shiftKey))) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.repeat) return;
+              const area = event.currentTarget;
+              const { value, selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft } = area;
+              const edit = toggleComments(value, selectionStart, selectionEnd, comments);
+              if (!edit || edit.replacement === value.slice(edit.from, edit.to)) return;
+              area.setSelectionRange(edit.from, edit.to);
+              // Apply every line as one native undo step, just like Format.
+              const applied = document.execCommand(edit.replacement ? "insertText" : "delete", false, edit.replacement);
+              if (applied) area.setSelectionRange(edit.selectionStart, edit.selectionEnd, selectionDirection);
+              else area.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+              area.scrollTop = scrollTop;
+              area.scrollLeft = scrollLeft;
+              return;
+            }
             if (event.key === "Tab" && !event.shiftKey && !locked) {
               event.preventDefault();
               // WebView2 keeps insertText in the native undo history.
