@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { AppSettings, ExplorerSettings, LaunchRequest, PreviewPlacement } from "../../../types/app";
 import type { FsEntry } from "../../../types/explorer";
 import { AliasDialog } from "../components/Dialogs/AliasDialog";
+import { DriveNameDialog } from "../components/Dialogs/DriveNameDialog";
 import { CommandPalette } from "../components/Dialogs/CommandPalette";
 import { ConflictDialog } from "../components/Dialogs/ConflictDialog";
 import { ConfirmDialog } from "../components/Dialogs/ConfirmDialog";
@@ -299,6 +300,7 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
     dialogs: {
       settings: state.settingsOpen,
       batchRename: state.batchRename !== null,
+      renameDrive: state.renameDrive !== null,
       bleach: state.bleach !== null,
       alias: state.alias !== null,
       confirm: state.confirm !== null,
@@ -429,6 +431,9 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
         <BleachDialog />
       </Deferred>
       <AliasDialog />
+      {state.renameDrive && (
+        <DriveNameDialog drive={state.renameDrive} onClose={() => dispatch({ type: "renameDrive", drive: null })} />
+      )}
       <Deferred when={state.deepSearchOpen}>
         <DeepSearchDialog />
       </Deferred>
@@ -475,6 +480,7 @@ function dialogOpen(state: ExplorerState) {
     state.conflictOpen ||
     state.confirm !== null ||
     state.batchRename !== null ||
+    state.renameDrive !== null ||
     state.bleach !== null ||
     state.alias !== null ||
     state.pasteUrl !== null ||
@@ -760,7 +766,7 @@ function useExternalDrops(stateRef: StateRef, actions: ExplorerActions, dispatch
       .onDragDropEvent((event) => {
         const payload = event.payload;
         const state = stateRef.current;
-        if (state.batchRename !== null || state.bleach !== null || state.alias !== null || state.settingsOpen || isDragging()) {
+        if (state.batchRename !== null || state.renameDrive !== null || state.bleach !== null || state.alias !== null || state.settingsOpen || isDragging()) {
           highlightTarget(null);
           return;
         }

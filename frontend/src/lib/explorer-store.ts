@@ -1,5 +1,6 @@
 import { createContext, useContext, type Dispatch } from "react";
 import type { ExplorerSettings, ExplorerView } from "../../../types/app";
+import type { DriveInfo } from "../../../types/storage";
 import { normalizeExplorerSettings } from "./places-group";
 import type {
   ColumnId,
@@ -92,8 +93,8 @@ export type ContextMenuState = {
   folders?: boolean;
   /** Set for favorites. `itemId` is null for the group header. */
   favorite?: { groupId: string; itemId: string | null };
-  /** Set for removable drives in the sidebar. */
-  removable?: boolean;
+  /** A drive entry in the sidebar or This PC, independent of folder aliases. */
+  drive?: DriveInfo;
 };
 
 export type Notice = {
@@ -110,6 +111,7 @@ export type ExplorerState = {
   cut: string[];
   confirm: ConfirmRequest | null;
   batchRename: string[] | null;
+  renameDrive: DriveInfo | null;
   /** Paths waiting in the BleachBit shred dialog. */
   bleach: string[] | null;
   /** A folder alias being named. `path` is empty until a folder is chosen. */
@@ -179,6 +181,7 @@ export type ExplorerAction =
   | { type: "cut"; paths: string[] }
   | { type: "confirm"; request: ConfirmRequest | null }
   | { type: "batchRename"; paths: string[] | null }
+  | { type: "renameDrive"; drive: DriveInfo | null }
   | { type: "bleach"; paths: string[] | null }
   | { type: "alias"; request: { path: string; groupId: string | null } | null }
   | { type: "pasteUrl"; request: { pane: number; folder: string; url: string } | null }
@@ -411,6 +414,7 @@ export function initialState(session: ExplorerSession, settings: ExplorerSetting
     cut: [],
     confirm: null,
     batchRename: null,
+    renameDrive: null,
     bleach: null,
     alias: null,
     pasteUrl: null,
@@ -942,6 +946,8 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
       return { ...state, confirm: action.request };
     case "batchRename":
       return { ...state, batchRename: action.paths };
+    case "renameDrive":
+      return { ...state, renameDrive: action.drive };
     case "bleach":
       return { ...state, bleach: action.paths };
     case "alias":

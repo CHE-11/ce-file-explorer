@@ -888,9 +888,9 @@ export function Pane({ index }: { index: number }) {
             idPrefix={idPrefix}
             viewRef={viewRef}
             onOpen={(path) => actions.openFolder(index, path)}
-            onContextMenu={(event, path) => {
+            onContextMenu={(event, path, drive) => {
               event.preventDefault();
-              dispatch({ type: "contextMenu", menu: { x: event.clientX, y: event.clientY, pane: index, folder: null, paths: [path], source: "pane" } });
+              dispatch({ type: "contextMenu", menu: { x: event.clientX, y: event.clientY, pane: index, folder: null, paths: [path], source: "pane", drive } });
             }}
           />
         ) : null}

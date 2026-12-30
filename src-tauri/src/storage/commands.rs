@@ -43,6 +43,15 @@ pub async fn storage_drives() -> Result<Vec<DriveInfo>, String> {
     blocking(|| Ok(super::drives::list())).await
 }
 
+#[tauri::command]
+pub async fn storage_set_drive_label(
+    letter: String,
+    serial: u32,
+    label: String,
+) -> Result<(), String> {
+    blocking(move || super::drives::set_label(&letter, serial, &label)).await
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasuredPath {

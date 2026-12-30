@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronLeft, ChevronRight, FolderPlus, RotateCw } from "lucide-react";
 import type { MouseEvent } from "react";
+import type { DriveInfo } from "../../../../types/storage";
 import { cn } from "../../lib/cn";
 import { useExplorerActions } from "../../lib/explorer-actions";
 import { activeTab, useExplorer } from "../../lib/explorer-store";
@@ -26,12 +27,12 @@ export function NavSidebar({ width, collapsed, onToggleCollapsed }: { width: num
     }
   };
 
-  const menu = (event: MouseEvent<HTMLElement>, path: string, favorite?: { groupId: string; itemId: string | null }, removable = false) => {
+  const menu = (event: MouseEvent<HTMLElement>, path: string, favorite?: { groupId: string; itemId: string | null }, drive?: DriveInfo) => {
     event.preventDefault();
     event.stopPropagation();
     dispatch({
       type: "contextMenu",
-      menu: { x: event.clientX, y: event.clientY, pane: paneIndex, folder: null, paths: path ? [path] : [], source: "sidebar", favorite, removable },
+      menu: { x: event.clientX, y: event.clientY, pane: paneIndex, folder: null, paths: path ? [path] : [], source: "sidebar", favorite, drive },
     });
   };
 
@@ -115,7 +116,7 @@ export function NavSidebar({ width, collapsed, onToggleCollapsed }: { width: num
                   drive={drive}
                   current={currentPath !== null && samePath(currentPath, `${drive.letter.slice(0, 2)}\\`)}
                   onOpen={open}
-                  onContextMenu={(event, path) => menu(event, path, undefined, drive.removable)}
+                  onContextMenu={(event, path) => menu(event, path, undefined, drive)}
                 />
               ))}
             </div>

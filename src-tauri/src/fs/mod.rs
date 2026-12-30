@@ -447,20 +447,21 @@ pub async fn shell_open(window: tauri::WebviewWindow, path: String) -> Result<()
 }
 
 #[tauri::command]
-pub async fn shell_eject(path: String) -> Result<(), String> {
+pub async fn shell_eject(path: String, serial: Option<u32>) -> Result<(), String> {
+    use crate::storage::drives::EjectTarget;
+
     blocking(move || {
-        let letter = path.trim().trim_end_matches(['\\', '/']);
-        if letter.len() != 2 || !letter.ends_with(':') {
-            return Err("Choose a removable drive.".into());
-        }
+        let letter = crate::storage::normalize_drive(&path)?;
         let drive = crate::storage::drives::list()
             .into_iter()
-            .find(|drive| drive.letter.eq_ignore_ascii_case(letter))
-            .ok_or_else(|| "The drive is no longer available.".to_string())?;
-        if !drive.removable {
-            return Err("Only removable drives can be ejected.".into());
+            .find(|drive| drive.letter == letter && drive.volume_serial == serial)
+            .ok_or_else(|| "The drive changed or is no longer available.".to_string())?;
+        match drive.eject_target {
+            #[cfg(windows)]
+            Some(EjectTarget::Device(node)) => crate::storage::eject::request(node),
+            Some(EjectTarget::Media) => shell::eject(&format!("{letter}\\")),
+            _ => Err(format!("Windows cannot eject {letter}")),
         }
-        shell::eject(&drive.letter)
     })
     .await
 }

@@ -9,8 +9,8 @@ export function shellOpen(path: string) {
   return invoke<void>("shell_open", { path });
 }
 
-export function shellEject(path: string) {
-  return invoke<void>("shell_eject", { path });
+export function shellEject(path: string, serial: number | null) {
+  return invoke<void>("shell_eject", { path, serial });
 }
 
 export function shellOpenWith(path: string) {

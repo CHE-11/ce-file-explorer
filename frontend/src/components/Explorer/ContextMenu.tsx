@@ -53,6 +53,7 @@ import { cn } from "../../lib/cn";
 import { isArchiveFile, isArchiveVirtualPath, isPlacePath, nameOf, parentPath, pathKey, placeLabel } from "../../lib/paths";
 import { useIcon } from "../../lib/icons";
 import { shellEject, shellRunFile, shellRunProgram, shellRunScript } from "../../lib/shell-client";
+import { refreshDrives } from "../../lib/use-places";
 import { focusPane } from "./Pane";
 import { SidebarIconMenu } from "./SidebarIconMenu";
 
@@ -476,9 +477,17 @@ function buildItems(
         ),
       );
     }
-    if (single && menu.source === "sidebar" && menu.removable) {
+    const drive = menu.drive;
+    if (single && drive) {
       items.push(separator("drive-sep"));
-      items.push(item("eject", "Eject", () => void shellEject(single), { icon: Unplug }));
+      if (drive.volumeSerial != null && (drive.kind === "fixed" || drive.kind === "removable" || drive.kind === "ram")) {
+        items.push(item("drive-rename", "Change drive name…", () => dispatch({ type: "renameDrive", drive }), { icon: Pencil }));
+      }
+      if (drive.ejectable) {
+        items.push(item("eject", "Eject", () => {
+          void shellEject(single, drive.volumeSerial).catch(actions.fail).finally(refreshDrives);
+        }, { icon: Unplug }));
+      }
     }
     if (single && !isDir(single)) {
       items.push(item("open-with", "Open with…", () => void actions.openWith(single), { icon: ExternalLink }));
@@ -734,8 +743,8 @@ function buildItems(
 
 const OPEN_IDS = new Set(["open", "open-tab", "open-other", "open-with"]);
 
-function isFavoriteRow(entry: Item) {
-  return entry.kind === "separator" ? entry.id === "fav-sep" : entry.id.startsWith("fav-");
+function isContextualRow(entry: Item) {
+  return entry.id.startsWith("fav-") || entry.id.startsWith("drive-") || entry.id === "eject";
 }
 
 function collapseSeparators(rows: Item[]): Item[] {
@@ -757,8 +766,8 @@ function arrangeMenu(built: Item[], config: ContextMenuEntry[], customs: Item[])
   if (config.length === 0) {
     return collapseSeparators(built);
   }
-  const favorites = built.filter(isFavoriteRow);
-  const byId = new Map(built.filter((entry) => entry.kind === "item" && !isFavoriteRow(entry)).map((entry) => [entry.id, entry]));
+  const contextual = built.filter(isContextualRow);
+  const byId = new Map(built.filter((entry) => entry.kind === "item" && !isContextualRow(entry)).map((entry) => [entry.id, entry]));
   const customById = new Map(customs.filter((entry) => entry.kind === "item").map((entry) => [entry.id, entry]));
   const out: Item[] = [];
   for (const entry of config) {
@@ -783,7 +792,7 @@ function arrangeMenu(built: Item[], config: ContextMenuEntry[], customs: Item[])
       out.push(found);
     }
   }
-  if (favorites.length > 0) {
+  if (contextual.length > 0) {
     let at = 0;
     for (let index = 0; index < out.length; index += 1) {
       const row = out[index];
@@ -791,7 +800,7 @@ function arrangeMenu(built: Item[], config: ContextMenuEntry[], customs: Item[])
         at = index + 1;
       }
     }
-    out.splice(at, 0, ...favorites);
+    out.splice(at, 0, ...contextual);
   }
   return collapseSeparators(out);
 }

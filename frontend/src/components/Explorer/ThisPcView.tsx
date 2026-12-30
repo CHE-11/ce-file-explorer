@@ -9,7 +9,7 @@ type ThisPcViewProps = {
   idPrefix: string;
   viewRef: RefObject<HTMLDivElement | null>;
   onOpen: (path: string) => void;
-  onContextMenu: (event: MouseEvent<HTMLElement>, path: string) => void;
+  onContextMenu: (event: MouseEvent<HTMLElement>, path: string, drive?: DriveInfo) => void;
 };
 
 export function driveRoot(drive: DriveInfo) {
@@ -74,7 +74,7 @@ export function ThisPcView({ idPrefix, viewRef, onOpen, onContextMenu }: ThisPcV
                   onOpen(root);
                 }
               }}
-              onContextMenu={(event) => onContextMenu(event, root)}
+              onContextMenu={(event) => onContextMenu(event, root, drive)}
               className="flex items-center gap-3 rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-left hover:border-zinc-700 hover:bg-zinc-900 focus:border-sky-500 focus:outline-none"
             >
               <FileIcon id={`${id}-icon`} iconKey={root} isDir drive className="size-8" />

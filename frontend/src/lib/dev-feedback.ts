@@ -11,6 +11,7 @@ const MESSAGE_LIMIT = 2000;
 export type DevDialogs = {
   settings: boolean;
   batchRename: boolean;
+  renameDrive: boolean;
   bleach: boolean;
   alias: boolean;
   confirm: boolean;

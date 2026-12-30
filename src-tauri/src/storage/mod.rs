@@ -3,6 +3,8 @@
 
 pub mod commands;
 pub(crate) mod drives;
+#[cfg(windows)]
+pub(crate) mod eject;
 pub(crate) mod exclude;
 pub(crate) mod remove;
 pub(crate) mod walk;

@@ -4,10 +4,12 @@ export type DriveInfo = {
   /** Like `C:`. */
   letter: string;
   label: string;
+  volumeSerial: number | null;
   fileSystem: string;
   total: number;
   free: number;
   removable: boolean;
+  ejectable: boolean;
   kind: DriveKind;
   ntfs: boolean;
 };
