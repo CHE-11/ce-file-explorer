@@ -55,7 +55,7 @@ pub struct DriveInfo {
 }
 
 #[cfg(windows)]
-fn drive_kind(root: &[u16]) -> DriveKind {
+pub(super) fn drive_kind(root: &[u16]) -> DriveKind {
     use windows::Win32::Storage::FileSystem::GetDriveTypeW;
     use windows::core::PCWSTR;
 
@@ -121,7 +121,7 @@ pub fn list() -> Vec<DriveInfo> {
 }
 
 #[cfg(windows)]
-fn volume_info(root: &[u16]) -> (String, String, Option<u32>) {
+pub(super) fn volume_info(root: &[u16]) -> (String, String, Option<u32>) {
     use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
     use windows::core::PCWSTR;
 

@@ -756,6 +756,8 @@ pub fn run() {
             fs::shell_run_script,
             storage::commands::storage_drives,
             storage::commands::storage_set_drive_label,
+            storage::commands::storage_drive_letter_options,
+            storage::commands::storage_set_drive_letter,
             storage::commands::storage_measure,
             storage::commands::storage_empty_recycle_bin,
             shred::shred_measure,

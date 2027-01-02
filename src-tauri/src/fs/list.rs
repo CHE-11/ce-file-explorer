@@ -375,7 +375,7 @@ pub fn known_folders() -> Vec<KnownFolder> {
 }
 
 #[cfg(windows)]
-pub(super) fn known_folder_path(guid: &windows::core::GUID) -> Option<String> {
+pub(crate) fn known_folder_path(guid: &windows::core::GUID) -> Option<String> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 

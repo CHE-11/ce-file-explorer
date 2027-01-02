@@ -12,6 +12,7 @@ export type DevDialogs = {
   settings: boolean;
   batchRename: boolean;
   renameDrive: boolean;
+  changeDriveLetter: boolean;
   bleach: boolean;
   alias: boolean;
   confirm: boolean;

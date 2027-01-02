@@ -111,7 +111,7 @@ export type ExplorerState = {
   cut: string[];
   confirm: ConfirmRequest | null;
   batchRename: string[] | null;
-  renameDrive: DriveInfo | null;
+  driveDialog: { mode: "name" | "letter"; drive: DriveInfo } | null;
   /** Paths waiting in the BleachBit shred dialog. */
   bleach: string[] | null;
   /** A folder alias being named. `path` is empty until a folder is chosen. */
@@ -181,7 +181,8 @@ export type ExplorerAction =
   | { type: "cut"; paths: string[] }
   | { type: "confirm"; request: ConfirmRequest | null }
   | { type: "batchRename"; paths: string[] | null }
-  | { type: "renameDrive"; drive: DriveInfo | null }
+  | { type: "driveDialog"; request: ExplorerState["driveDialog"] }
+  | { type: "driveLetterChanged"; from: string; to: string }
   | { type: "bleach"; paths: string[] | null }
   | { type: "alias"; request: { path: string; groupId: string | null } | null }
   | { type: "pasteUrl"; request: { pane: number; folder: string; url: string } | null }
@@ -414,7 +415,7 @@ export function initialState(session: ExplorerSession, settings: ExplorerSetting
     cut: [],
     confirm: null,
     batchRename: null,
-    renameDrive: null,
+    driveDialog: null,
     bleach: null,
     alias: null,
     pasteUrl: null,
@@ -946,8 +947,30 @@ export function explorerReducer(state: ExplorerState, action: ExplorerAction): E
       return { ...state, confirm: action.request };
     case "batchRename":
       return { ...state, batchRename: action.paths };
-    case "renameDrive":
-      return { ...state, renameDrive: action.drive };
+    case "driveDialog":
+      return { ...state, driveDialog: action.request };
+    case "driveLetterChanged": {
+      const remap = (path: string) => path.slice(0, 2).toUpperCase() === action.from ? action.to + path.slice(2) : path;
+      const tabs = { ...state.tabs };
+      const panes = state.session.panes.map((pane) => ({
+        ...pane,
+        tabs: pane.tabs.map((tab) => {
+          const path = remap(tab.path);
+          // Drop stale entries and selections before the watcher reloads this folder.
+          if (path !== tab.path) tabs[tab.id] = emptyTabData();
+          return { ...tab, path, history: tab.history.map((entry) => ({ ...entry, path: remap(entry.path) })) };
+        }),
+      }));
+      const recentFolders = state.session.recentFolders?.map((entry) => ({ ...entry, path: remap(entry.path) }));
+      return {
+        ...state,
+        session: { ...state.session, panes, recentFolders },
+        tabs,
+        basket: state.basket.map(remap),
+        driveDialog: null,
+        notice: { id: ++noticeId, text: `Windows changed the drive letter from ${action.from} to ${action.to}`, tone: "info" },
+      };
+    }
     case "bleach":
       return { ...state, bleach: action.paths };
     case "alias":

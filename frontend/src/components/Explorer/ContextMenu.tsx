@@ -33,6 +33,7 @@ import {
   PencilRuler,
   RotateCw,
   Scissors,
+  Shield,
   SquareMousePointer,
   SquareTerminal,
   StarOff,
@@ -481,7 +482,10 @@ function buildItems(
     if (single && drive) {
       items.push(separator("drive-sep"));
       if (drive.volumeSerial != null && (drive.kind === "fixed" || drive.kind === "removable" || drive.kind === "ram")) {
-        items.push(item("drive-rename", "Change drive name…", () => dispatch({ type: "renameDrive", drive }), { icon: Pencil }));
+        items.push(item("drive-rename", "Change drive name…", () => dispatch({ type: "driveDialog", request: { mode: "name", drive } }), { icon: Pencil }));
+      }
+      if (drive.volumeSerial != null && (drive.kind === "fixed" || drive.kind === "removable")) {
+        items.push(item("drive-letter", "Change drive letter…", () => dispatch({ type: "driveDialog", request: { mode: "letter", drive } }), { icon: Shield }));
       }
       if (drive.ejectable) {
         items.push(item("eject", "Eject", () => {

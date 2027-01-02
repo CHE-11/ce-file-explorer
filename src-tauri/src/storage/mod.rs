@@ -2,6 +2,7 @@
 //! Deep Search, and the Recycle Bin view.
 
 pub mod commands;
+mod drive_letter;
 pub(crate) mod drives;
 #[cfg(windows)]
 pub(crate) mod eject;

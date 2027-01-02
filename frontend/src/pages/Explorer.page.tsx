@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { AppSettings, ExplorerSettings, LaunchRequest, PreviewPlacement } from "../../../types/app";
 import type { FsEntry } from "../../../types/explorer";
 import { AliasDialog } from "../components/Dialogs/AliasDialog";
+import { DriveLetterDialog } from "../components/Dialogs/DriveLetterDialog";
 import { DriveNameDialog } from "../components/Dialogs/DriveNameDialog";
 import { CommandPalette } from "../components/Dialogs/CommandPalette";
 import { ConflictDialog } from "../components/Dialogs/ConflictDialog";
@@ -300,7 +301,8 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
     dialogs: {
       settings: state.settingsOpen,
       batchRename: state.batchRename !== null,
-      renameDrive: state.renameDrive !== null,
+      renameDrive: state.driveDialog?.mode === "name",
+      changeDriveLetter: state.driveDialog?.mode === "letter",
       bleach: state.bleach !== null,
       alias: state.alias !== null,
       confirm: state.confirm !== null,
@@ -431,8 +433,11 @@ function ExplorerShell({ initial, initialFolder }: { initial: ExplorerState; ini
         <BleachDialog />
       </Deferred>
       <AliasDialog />
-      {state.renameDrive && (
-        <DriveNameDialog drive={state.renameDrive} onClose={() => dispatch({ type: "renameDrive", drive: null })} />
+      {state.driveDialog?.mode === "name" && (
+        <DriveNameDialog drive={state.driveDialog.drive} onClose={() => dispatch({ type: "driveDialog", request: null })} />
+      )}
+      {state.driveDialog?.mode === "letter" && (
+        <DriveLetterDialog drive={state.driveDialog.drive} />
       )}
       <Deferred when={state.deepSearchOpen}>
         <DeepSearchDialog />
@@ -480,7 +485,7 @@ function dialogOpen(state: ExplorerState) {
     state.conflictOpen ||
     state.confirm !== null ||
     state.batchRename !== null ||
-    state.renameDrive !== null ||
+    state.driveDialog !== null ||
     state.bleach !== null ||
     state.alias !== null ||
     state.pasteUrl !== null ||
@@ -766,7 +771,7 @@ function useExternalDrops(stateRef: StateRef, actions: ExplorerActions, dispatch
       .onDragDropEvent((event) => {
         const payload = event.payload;
         const state = stateRef.current;
-        if (state.batchRename !== null || state.renameDrive !== null || state.bleach !== null || state.alias !== null || state.settingsOpen || isDragging()) {
+        if (state.batchRename !== null || state.driveDialog !== null || state.bleach !== null || state.alias !== null || state.settingsOpen || isDragging()) {
           highlightTarget(null);
           return;
         }

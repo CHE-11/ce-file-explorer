@@ -58,7 +58,7 @@ pub(crate) async fn on_main<T: Send + 'static>(
     .await
 }
 
-fn hwnd_of(window: &tauri::WebviewWindow) -> Option<isize> {
+pub(crate) fn hwnd_of(window: &tauri::WebviewWindow) -> Option<isize> {
     #[cfg(windows)]
     {
         window.hwnd().ok().map(|handle| handle.0 as isize)

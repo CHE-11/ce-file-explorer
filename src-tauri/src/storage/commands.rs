@@ -4,6 +4,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use super::drive_letter::{self, DriveLetterOptions};
 use super::drives::DriveInfo;
 use super::remove::{Guard, RemoveResult};
 
@@ -50,6 +51,26 @@ pub async fn storage_set_drive_label(
     label: String,
 ) -> Result<(), String> {
     blocking(move || super::drives::set_label(&letter, serial, &label)).await
+}
+
+#[tauri::command]
+pub async fn storage_drive_letter_options(
+    letter: String,
+    serial: u32,
+) -> Result<DriveLetterOptions, String> {
+    blocking(move || drive_letter::options(&letter, serial)).await
+}
+
+#[tauri::command]
+pub async fn storage_set_drive_letter(
+    window: tauri::WebviewWindow,
+    letter: String,
+    serial: u32,
+    volume_id: String,
+    new_letter: String,
+) -> Result<(), String> {
+    let owner = crate::fs::hwnd_of(&window);
+    blocking(move || drive_letter::change(&letter, serial, &volume_id, &new_letter, owner)).await
 }
 
 #[derive(Clone, Debug, Serialize)]

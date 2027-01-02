@@ -14,6 +14,12 @@ export type DriveInfo = {
   ntfs: boolean;
 };
 
+export type DriveLetterOptions = {
+  /** Windows volume GUID path, checked again when the user confirms. */
+  volumeId: string;
+  letters: string[];
+};
+
 export type RuleProblem = {
   /** 1-based. */
   line: number;
