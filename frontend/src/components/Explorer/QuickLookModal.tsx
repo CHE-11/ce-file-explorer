@@ -76,6 +76,7 @@ function QuickLookSession() {
   const runIdRef = useRef<string | null>(null);
   const runningRef = useRef(false);
   const lineId = useRef(0);
+  const backdropClick = useRef(false);
   const previewing = mode === "preview";
   const browsing = !doc || (previewing && doc.entry.extension === "svg");
   const dirty = doc && doc.draft !== normalized(doc.original);
@@ -449,7 +450,15 @@ function QuickLookSession() {
       role="dialog"
       aria-modal="true"
       aria-label={`Quick Look: ${entry.name}`}
-      onClick={() => { if (!imageSource) leave(close); }}
+      onPointerDownCapture={(event) => {
+        backdropClick.current = event.target === event.currentTarget;
+      }}
+      onPointerUpCapture={(event) => {
+        backdropClick.current &&= event.target === event.currentTarget;
+      }}
+      onClick={() => {
+        if (backdropClick.current && !imageSource) leave(close);
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
     >
       <div

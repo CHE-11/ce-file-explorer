@@ -32,3 +32,4 @@ dist-ssr
 */target/*
 */gen/schemas
 ~/tauri/*
+.pnpm-store/

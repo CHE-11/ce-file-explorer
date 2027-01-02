@@ -136,19 +136,23 @@ pub fn code_run_input(runner: State<'_, CodeRunner>, text: String) -> Result<(),
 
 fn spawn_command(command: &str, folder: &Path) -> Result<Child, String> {
     let mut process = Command::new("cmd.exe");
-    process
-        .arg("/C")
-        .arg(command)
-        .current_dir(folder)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        process.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        // The runner already quotes paths. Let cmd /S strip only the outer quotes
+        // without Rust escaping the quotes inside the command line.
+        process
+            .args(["/D", "/V:OFF", "/S", "/C"])
+            .raw_arg(format!(r#""{command}""#))
+            .creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
+    #[cfg(not(windows))]
+    process.arg("/C").arg(command);
     process
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Couldn't start the command: {error}"))
 }
@@ -291,6 +295,37 @@ fn decode_chunk(pending: &mut Vec<u8>, chunk: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::decode_chunk;
+
+    #[cfg(windows)]
+    #[test]
+    fn runs_quoted_script_paths() {
+        let dir = std::env::temp_dir().join(format!("ce quick look & run-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        for (name, script, runner) in [
+            (
+                "sample.ps1",
+                "Write-Output 'script ran'",
+                "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ",
+            ),
+            ("sample.cmd", "@echo script ran", ""),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, script).unwrap();
+            let command = format!(r#"{runner}"{}""#, path.display());
+            let output = super::spawn_command(&command, &dir)
+                .unwrap()
+                .wait_with_output()
+                .unwrap();
+            std::fs::remove_file(path).unwrap();
+            assert!(
+                output.status.success(),
+                "{command}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "script ran");
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn decode_keeps_a_split_utf8_character() {
